@@ -1,6 +1,14 @@
-# PROJECT IRONFRONT 0.66.12
+# PROJECT IRONFRONT
 
 ## 下载试玩版
+
+**[下载 0.68.0.2 macOS 游戏包（447 MB）](downloads/macos/0.68.0.2/IRONFRONT-0.68.0.2-macOS-universal.zip?raw=1)** · [SHA-256 校验文件](downloads/macos/0.68.0.2/SHA256SUMS.txt)
+
+支持 macOS 12 及以上的 Apple 芯片和 Intel Mac。解压后打开 `IRONFRONT-0.68.0.2.app` 即可游玩。此开发试玩版使用临时签名，未经 Apple 公证。
+
+本版修复了返回大厅后再开一局时，地面和墙面的命中尘雾、弹痕及爆炸烟尘消失的问题。本次分支更新发布可直接运行的游戏包。
+
+### 历史版本 0.66.12
 
 **[下载 0.66.12 macOS 游戏包（约 414 MB）](https://github.com/YunfanShi/IRONFRONT/releases/download/unity-v0.66.12/IRONFRONT-0.66.12-macOS-universal.zip)** · [发布说明与校验文件](https://github.com/YunfanShi/IRONFRONT/releases/tag/unity-v0.66.12)
 
