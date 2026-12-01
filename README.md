@@ -1,6 +1,20 @@
 # PROJECT IRONFRONT
 
+## App 命名规则
+
+今后制作或导出的每个 App，包括正式游戏和实验室预览，**应用文件名必须在名称后、扩展名前带上对应版本号**，例如 `IRONFRONT-0.66.12.app`。仅在文件夹名、压缩包名或说明文档中标注版本号不够；交付前应核对 App 文件名与该构建的实际版本一致。已有旧版文件保持原名。
+
+**微小调整的版本号：**在当前三段版本号后增加第四段，从 `.1` 开始；后续每次微调将第四段加 1。例如 `0.66.12` 微调后为 `0.66.12.1`，再微调为 `0.66.12.2`，对应 App 文件名为 `IRONFRONT-0.66.12.1.app`、`IRONFRONT-0.66.12.2.app`。每次交付的构建都应使用与该次调整一致的版本号，便于区分。
+
 ## 下载试玩版
+
+**[下载 0.70.0.6 macOS 游戏包](downloads/macos/0.70.0.6/IRONFRONT-0.70.0.6-macOS-universal.zip?raw=1)** · [SHA-256 校验文件](downloads/macos/0.70.0.6/SHA256SUMS.txt)
+
+解压后打开 `IRONFRONT-0.70.0.6.app`。支持 macOS 12 及以上的 Apple 芯片和 Intel Mac，使用临时签名。本版更新了玩家的起停、卧倒、获救和道具动作。
+
+Unity 工程的仓库地址、分支和后续推送命令见 [GitHub 推送说明](docs/GITHUB_PUSH.md)。
+
+### 历史版本 0.68.0.2
 
 **[下载 0.68.0.2 macOS 游戏包（447 MB）](downloads/macos/0.68.0.2/IRONFRONT-0.68.0.2-macOS-universal.zip?raw=1)** · [SHA-256 校验文件](downloads/macos/0.68.0.2/SHA256SUMS.txt)
 
