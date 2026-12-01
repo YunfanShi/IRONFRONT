@@ -3,8 +3,8 @@ using UnityEngine;
 
 namespace Ironfront.UnityPrototype
 {
-    // Small world-space props share the soldier's primitive low-poly language.
-    // They are visual only; gameplay collision stays on the projectile or actor.
+    // Authored equipment uses optimized prefabs, with primitive fallbacks.
+    // Visuals stay separate from projectile and actor collision.
     public static class PrototypeEquipmentVisual
     {
         public static GameObject BuildThrowable(Transform parent,
@@ -37,6 +37,24 @@ namespace Ironfront.UnityPrototype
         }
 
         public static GameObject BuildLauncher(Transform parent, PrototypeRuntime game)
+        {
+            GameObject authored = PrototypeEquipmentArt.Create(parent, "AntiArmorLauncher");
+            return authored != null ? authored : BuildPrimitiveLauncher(parent, game);
+        }
+
+        internal static void BuildStowedLauncher(Transform parent, PrototypeRuntime game)
+        {
+            GameObject launcher = BuildLauncher(parent, game);
+            launcher.name = "Stowed launcher";
+            Transform rack = launcher.transform;
+            rack.localScale = Vector3.one * .55f;
+            rack.localRotation = Quaternion.AngleAxis(13f, Vector3.forward) * Quaternion.Euler(-83f, 0f, 0f);
+            var art = launcher.GetComponent<PrototypeEquipmentArt>();
+            Vector3 pivotToCenter = art != null ? art.LocalBounds.center : Vector3.zero;
+            rack.localPosition = new Vector3(-.154f, 1.23f, -.226f) - rack.localRotation * (pivotToCenter * .55f);
+        }
+
+        private static GameObject BuildPrimitiveLauncher(Transform parent, PrototypeRuntime game)
         {
             var root = new GameObject("Anti-armor launcher model");
             root.transform.SetParent(parent, false);
@@ -76,7 +94,9 @@ namespace Ironfront.UnityPrototype
 
         public static GameObject BuildAntiAirLauncher(Transform parent, PrototypeRuntime game)
         {
-            GameObject root = BuildLauncher(parent, game);
+            GameObject authored = PrototypeEquipmentArt.Create(parent, "AntiAirLauncher");
+            if (authored != null) return authored;
+            GameObject root = BuildPrimitiveLauncher(parent, game);
             root.name = "Engineer infrared anti-air launcher";
             // The inherited cylinder and end glass cap would hide the actual
             // aircraft in ADS. Replace them with an open annular optical tube.
@@ -221,11 +241,7 @@ namespace Ironfront.UnityPrototype
                 game.BlueTrimMaterial : game.RedTrimMaterial;
             if (role == PrototypeInfantryClass.Engineer)
             {
-                GameObject launcher = BuildLauncher(soldier, game);
-                launcher.name = "Stowed launcher";
-                launcher.transform.localPosition = new Vector3(-.37f, 1.16f, -.42f);
-                launcher.transform.localRotation = Quaternion.Euler(-20f, 0f, -18f);
-                launcher.transform.localScale = Vector3.one * .55f;
+                BuildStowedLauncher(soldier, game);
                 Part("Repair tool", PrimitiveType.Cube, soldier,
                     new Vector3(.37f, .74f, -.18f), new Vector3(.14f, .38f, .13f),
                     game.LampMaterial);

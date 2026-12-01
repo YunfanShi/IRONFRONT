@@ -5,7 +5,7 @@ namespace Ironfront.UnityPrototype
 {
     // The accepted mesh is driven by the existing gameplay pose, with rest-space
     // offsets authored by SoldierArtAssetSetup. It has no gameplay authority.
-    public sealed class PrototypeSoldierArtRig : MonoBehaviour
+    public sealed partial class PrototypeSoldierArtRig : MonoBehaviour
     {
         [Serializable] public struct Binding
         {
@@ -278,6 +278,8 @@ namespace Ironfront.UnityPrototype
             PoseViewArm(false,ViewShoulder(false,right),transform.InverseTransformPoint(right),Quaternion.Inverse(transform.rotation)*rightRotation);
             SetArmBone(7,transform.InverseTransformPoint(left),Quaternion.Inverse(transform.rotation)*leftRotation);
             SetArmBone(8,transform.InverseTransformPoint(right),Quaternion.Inverse(transform.rotation)*rightRotation);
+            ConstrainViewWrist(true);
+            ConstrainViewWrist(false);
             CurlFingers();
         }
         private Vector3 ViewShoulder(bool left, Vector3 target)

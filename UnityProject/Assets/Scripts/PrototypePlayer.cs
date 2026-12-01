@@ -5,11 +5,12 @@ using UnityEngine.SceneManagement;
 
 namespace Ironfront.UnityPrototype
 {
-    public enum PrototypeHeldEquipment { Firearm, Throwable, Launcher, AntiAirLauncher }
+    public enum PrototypeHeldEquipment { Firearm, Throwable, Launcher, AntiAirLauncher, Support }
 
     [RequireComponent(typeof(CharacterController))]
-    public sealed partial class PrototypePlayer : MonoBehaviour
+    public sealed partial class PrototypePlayer : MonoBehaviour, IPrototypeInfantryBody
     {
+        Collider IPrototypeInfantryBody.FootCollider => Alive && CurrentVehicle == null ? controller : null;
         private const float WalkSpeed = 4.2f;
         private const float SprintSpeed = 6.6f;
         private const float CrouchSpeed = 2.0f;
@@ -27,6 +28,11 @@ namespace Ironfront.UnityPrototype
         private Transform firstPersonMagazine;
         private Vector3 firstPersonMagazineHome;
         private PrototypeRuntime runtime;
+        private const float InteractTapSeconds = .18f;
+        private float rightPressAt = -1f;
+        private bool interactionPending;
+        internal int LeanIntent { get; private set; }
+        internal PrototypeInfantryLean Lean { get; private set; }
         private float pitch;
         private float vehicleLookYaw;
         private float vehicleWorldLookYaw;
@@ -52,14 +58,13 @@ namespace Ironfront.UnityPrototype
         private PrototypeLoadout loadout = new PrototypeLoadout();
         private bool secondaryEquipped;
         private GameObject heldEquipmentVisual;
-        private GameObject firstPersonEquipment;
         private PrototypeThrowableTrajectory throwableTrajectory;
         private float nextEquipmentUseAt;
         private PrototypeAntiAirLock antiAirLock;
         private float antiAirZoom = 1.5f;
         private readonly List<GameObject> thrownProjectiles = new List<GameObject>();
         public PrototypeHeldEquipment HeldEquipment { get; private set; }
-        public GameObject HeldEquipmentVisual => infantryThirdPerson ? heldEquipmentVisual : firstPersonEquipment;
+        public GameObject HeldEquipmentVisual => heldEquipmentVisual;
         public bool ThrowableTrajectoryVisible => throwableTrajectory != null && throwableTrajectory.IsVisible;
         public int TrajectoryPointCount => throwableTrajectory != null ? throwableTrajectory.PointCount : 0;
         public PrototypeThrowableTrajectory ThrowableTrajectory => throwableTrajectory;
@@ -109,7 +114,7 @@ namespace Ironfront.UnityPrototype
         public int Ammo => ActiveKit.Ammo;
         public int Reserve => ActiveKit.Reserve;
         public bool Reloading => HeldEquipment == PrototypeHeldEquipment.Firearm && ActiveKit.Reloading;
-        public bool IsAiming => aiming && HeldEquipment != PrototypeHeldEquipment.Throwable && !Reloading && CurrentVehicle == null;
+        public bool IsAiming => aiming && HeldEquipment != PrototypeHeldEquipment.Throwable && HeldEquipment != PrototypeHeldEquipment.Support && !Reloading && CurrentVehicle == null;
         public bool IsSprinting => sprinting;
         public bool SprintRequested { get; private set; }
         public bool IsSliding => Slide.Active;
@@ -158,8 +163,10 @@ namespace Ironfront.UnityPrototype
         public void Initialize(PrototypeRuntime game)
         {
             runtime = game;
+            Lean = PrototypeInfantryLean.Create(transform);
             antiAirLock = new PrototypeAntiAirLock(game, this);
             controller = GetComponent<CharacterController>();
+            controller.excludeLayers |= 1 << PrototypeVehicleContact.HullLayer;
             controller.height = 1.8f;
             controller.radius = 0.34f;
             controller.center = new Vector3(0f, 0.9f, 0f);
@@ -191,7 +198,7 @@ namespace Ironfront.UnityPrototype
         private void BuildWeaponVisual()
         {
             if (soldierVisual == null) return;
-            soldierVisual.SetWeapon(ActiveWeapon.Id, runtime);
+            soldierVisual.SetWeapon(ActiveWeapon.Id, runtime, ActiveKit.Attachments);
             rifle = soldierVisual.HeldWeapon;
             rifleArt = rifle.GetComponent<PrototypeWeaponArtRig>();
             magazineVisual = rifleArt != null ? rifleArt.Magazine : rifle.transform.Find("Magazine");
@@ -202,7 +209,7 @@ namespace Ironfront.UnityPrototype
                 Destroy(firstPersonWeapon);
             }
             firstPersonWeapon = PrototypeWeaponVisual.Build(viewCamera.transform,
-                ActiveWeapon.Id, runtime, true, Team);
+                ActiveWeapon.Id, runtime, true, Team, ActiveKit.Attachments);
             firstPersonWeapon.transform.localPosition = new Vector3(.30f, -.29f, .74f);
             firstPersonWeapon.transform.localScale = Vector3.one * .55f;
             firstPersonArt = firstPersonWeapon.GetComponent<PrototypeWeaponArtRig>();
@@ -212,29 +219,29 @@ namespace Ironfront.UnityPrototype
             ApplyPerspectiveVisibility();
         }
 
-        private void ApplyPerspectiveVisibility()
+        internal void ApplyPerspectiveVisibility()
         {
-            bool onFoot = CurrentVehicle == null;
+            bool onFoot = !runtime.RidingAsGuest && CurrentVehicle == null;
             bool motorcycleRider = Alive &&
                 CurrentVehicle is PrototypeCombinedArmsVehicle motorcycle &&
                 motorcycle.Kind == PrototypeVehicleKind.Motorcycle;
-            bool showBody = onFoot && (IsDowned || Alive && infantryThirdPerson) ||
+            bool showBody = onFoot && (IsDowned || Alive && (infantryThirdPerson || TacticalPresentation)) ||
                 motorcycleRider;
             if (soldierVisual != null)
             {
                 soldierVisual.SetMotorcycleFirstPerson(motorcycleRider && vehicleFirstPerson);
                 soldierVisual.SetVisible(showBody);
+                if(onFoot)soldierVisual.SetTacticalViewVisibility(Alive && !infantryThirdPerson && TacticalPresentation);
             }
             bool gameplay = runtime != null && runtime.MatchStarted && !runtime.PauseOpen && !runtime.SupportMenuOpen && !runtime.ScoreboardOpen &&
                 (runtime.Frontend == null || !runtime.Frontend.IsOpen);
             bool firearms = HeldEquipment == PrototypeHeldEquipment.Firearm;
-            if (rifle != null) rifle.SetActive(onFoot && showBody && Alive && firearms);
+            if (rifle != null) rifle.SetActive(onFoot && showBody && Alive && firearms && CrateHandsBusy < .45f);
+            firstPersonArt?.SetCarryingCase(onFoot && placingCrate && CrateHandsBusy >= .45f);
             if (firstPersonWeapon != null)
-                firstPersonWeapon.SetActive(onFoot && Alive && !infantryThirdPerson && firearms);
+                firstPersonWeapon.SetActive(onFoot && Alive && !infantryThirdPerson && firearms && !runtime.BriefingActive);
             if (heldEquipmentVisual != null)
                 heldEquipmentVisual.SetActive(gameplay && onFoot && showBody && Alive && !firearms);
-            if (firstPersonEquipment != null)
-                firstPersonEquipment.SetActive(gameplay && onFoot && Alive && !infantryThirdPerson && !firearms);
             if (throwableTrajectory != null && (!gameplay || !onFoot || !Alive ||
                 HeldEquipment != PrototypeHeldEquipment.Throwable)) throwableTrajectory.SetVisible(false);
         }
@@ -265,16 +272,18 @@ namespace Ironfront.UnityPrototype
 
         public void ApplyLoadout(PrototypeLoadout selection)
         {
+            ResetActionMotion();
             ClearHeldEquipment();
             loadout = (selection ?? new PrototypeLoadout()).Copy();
             loadout.Validate();
-            kit = new PrototypeInfantryKit(loadout.role, loadout.primary);
+            kit = new PrototypeInfantryKit(loadout.role, loadout.primary,
+                loadout.carbine);
             secondaryKit = new PrototypeInfantryKit(loadout.role, loadout.secondary);
             secondaryEquipped = false;
             throwableCount = 2;
             rocketCount = 2;
             antiAirMissileCount = 2;
-            ClearBeacon();
+            if (loadout.role != PrototypeInfantryClass.Recon) ClearBeacon();
             if (soldierVisual != null)
             {
                 soldierVisual.Initialize(runtime, Team, Class, -.3f);
@@ -326,7 +335,7 @@ namespace Ironfront.UnityPrototype
             rescueCalled = !alive && rescueRequested;
             respawnAt = alive || downedUntil > 0f ? 0f :
                 Time.time + Mathf.Max(0f, respawnRemaining);
-            kit.ApplyNetworkAmmo(ammo, reserve);
+            ActiveKit.ApplyNetworkAmmo(ammo, reserve);
             if (controller != null) controller.enabled = alive;
             if (IsDowned && !wasDowned) EnterDownedPose();
             else if (alive && wasDowned) LeaveDownedPose();
@@ -345,9 +354,22 @@ namespace Ironfront.UnityPrototype
             if (runtime == null) return;
             if (!runtime.MatchStarted || !Alive || CurrentVehicle != null || runtime.Match.Winner.HasValue)
                 ClearHeldEquipment();
+            if (!runtime.MatchStarted || !Alive || CurrentVehicle != null || runtime.PauseOpen ||
+                runtime.SupportMenuOpen || runtime.ScoreboardOpen || runtime.Match.Winner.HasValue ||
+                runtime.Frontend.IsOpen || Cursor.lockState != CursorLockMode.Locked)
+                ResetLeanInput();
             if (!CanUseHeldEquipment || Cursor.lockState != CursorLockMode.Locked) ResetAntiAirLock();
             ApplyPerspectiveVisibility();
             if (!runtime.MatchStarted) { ClearThrownProjectiles(); return; }
+            if (!CanUseHeldEquipment || Cursor.lockState != CursorLockMode.Locked)
+            {
+                queuedShot = switchRequested = false;
+                switchAt = -10f;
+                CancelCratePlacement();
+            }
+            UpdateWeaponSwitch();
+            UpdateCratePlacement();
+            TickTacticalAction(Time.deltaTime);
             if (runtime.PauseOpen || runtime.SupportMenuOpen) return;
             // This must precede cursor and match-state gates: a destroyed vehicle
             // must never leave the infantry controller disabled.
@@ -380,6 +402,7 @@ namespace Ironfront.UnityPrototype
                     if (controller.isGrounded && verticalSpeed < 0f) verticalSpeed = -2f;
                     StepInfantryGravity(Time.deltaTime);
                     controller.Move(Vector3.up * verticalSpeed * Time.deltaTime);
+                    soldierVisual.SampleGroundContact(controller.isGrounded, verticalSpeed, Time.deltaTime);
                 }
                 return;
             }
@@ -391,6 +414,14 @@ namespace Ironfront.UnityPrototype
                     Cursor.lockState = CursorLockMode.Locked;
                     Cursor.visible = false;
                 }
+                return;
+            }
+            if (runtime.GuestVehicle is IPrototypeSeatedVehicle ride)
+            {
+                if (Input.GetKeyUp(KeyCode.E)) runtime.SendDeploymentAction("EXIT");
+                transform.Rotate(0f,Input.GetAxis("Mouse X")*runtime.MouseSensitivity,0f);
+                pitch=Mathf.Clamp(pitch-Input.GetAxis("Mouse Y")*runtime.MouseSensitivity,-80f,80f);
+                viewCamera.transform.SetPositionAndRotation(ride.GetSeatCameraPosition(runtime.GuestSeat),Quaternion.Euler(pitch,transform.eulerAngles.y,0f));
                 return;
             }
             kit.Tick(Time.time);
@@ -436,9 +467,10 @@ namespace Ironfront.UnityPrototype
             StepInfantryGravity(Time.deltaTime);
             Vector3 beforeMove = transform.position;
             CollisionFlags moveFlags = controller.Move((horizontal + Vector3.up * verticalSpeed) * Time.deltaTime);
+            soldierVisual.SampleGroundContact(controller.isGrounded, verticalSpeed, Time.deltaTime);
             ResolveSlideCollision(moveFlags, beforeMove, horizontal, Time.deltaTime);
 
-            if (!runtime.IsNetworkReplica && Input.GetKeyDown(KeyCode.E))
+            if (UpdateLeanInput() && !runtime.IsNetworkReplica)
             {
                 string supplyReason = "";
                 if (runtime.Supplies != null && runtime.Supplies.TryUseNearest(this, out supplyReason))
@@ -446,24 +478,34 @@ namespace Ironfront.UnityPrototype
                 else TryEnterVehicle();
             }
             if (CurrentVehicle != null) return;
-            if (!runtime.IsNetworkReplica && HeldEquipment == PrototypeHeldEquipment.Firearm &&
+            if (!runtime.IsNetworkReplica && !placingCrate && !switchRequested && HeldEquipment == PrototypeHeldEquipment.Firearm &&
                 Input.GetKeyDown(KeyCode.R)) ActiveKit.StartReload(Time.time);
+            if (runtime.IsNetworkReplica && Input.GetKeyDown(KeyCode.Alpha1)) runtime.SendDeploymentAction("PRIMARY");
+            if (runtime.IsNetworkReplica && Input.GetKeyDown(KeyCode.Alpha2)) runtime.SendDeploymentAction("SECONDARY");
             if (!runtime.IsNetworkReplica && Input.GetKeyDown(KeyCode.Alpha1))
-                EquipSecondary(false);
+                RequestWeaponSwitch(false);
             if (!runtime.IsNetworkReplica && Input.GetKeyDown(KeyCode.Alpha2))
-                EquipSecondary(true);
-            if (!runtime.IsNetworkReplica && Input.GetKeyDown(KeyCode.X)) UseSupport();
+                RequestWeaponSwitch(true);
+            if (Input.GetKeyDown(KeyCode.X))
+            {
+                if (!runtime.IsNetworkReplica) UseSupport();
+                else runtime.SendDeploymentAction("GADGET");
+            }
+
             if (Input.GetKeyDown(KeyCode.Alpha3)) TryEquipThrowable();
             if (Input.GetKeyDown(KeyCode.Alpha4) || Input.GetKeyDown(KeyCode.Z)) TryEquipLauncher();
             if (Input.GetKeyDown(KeyCode.Alpha5)) TryEquipAntiAirLauncher();
             if (!runtime.IsNetworkReplica && Input.GetKeyDown(KeyCode.Alpha6) && runtime.Supplies != null)
             {
-                runtime.Supplies.TryDeployCrate(this, out string supplyReason);
-                ShowSupplyStatus(supplyReason);
+                BeginCratePlacement();
             }
             if (Input.GetKeyDown(KeyCode.T)) TryToggleAntiAirZoom();
             UpdateAntiAirLock(IsAiming, Time.deltaTime);
-            if (Input.GetKeyDown(KeyCode.G) && TryEquipThrowable()) TryUseHeldEquipment();
+            if (Input.GetKeyDown(KeyCode.G))
+            {
+                if (runtime.IsNetworkReplica) runtime.SendDeploymentAction("THROW");
+                else if (TryEquipThrowable()) TryUseHeldEquipment();
+            }
             if (!runtime.IsNetworkReplica && HeldEquipment != PrototypeHeldEquipment.Firearm &&
                 (Input.GetMouseButtonDown(0) || HeldEquipment == PrototypeHeldEquipment.AntiAirLauncher &&
                     Input.GetKeyDown(KeyCode.P))) TryUseHeldEquipment();
@@ -471,17 +513,55 @@ namespace Ironfront.UnityPrototype
                 (ActiveWeapon.Automatic ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0))) Fire();
         }
 
+        private bool UpdateLeanInput()
+        {
+            bool left = Input.GetKey(KeyCode.Q);
+            if (Input.GetKeyDown(KeyCode.E))
+            {
+                rightPressAt = Time.unscaledTime;
+                interactionPending = !runtime.IsNetworkReplica &&
+                    (runtime.Supplies?.NearestInteraction(transform.position) != null || NearbyEnterableVehicle() != null);
+            }
+            if (left) interactionPending = false;
+            bool tap = false;
+            bool right = false;
+            if (rightPressAt >= 0f)
+            {
+                bool heldLong = Time.unscaledTime - rightPressAt >= InteractTapSeconds;
+                right = Input.GetKey(KeyCode.E) && (!interactionPending || heldLong);
+                if (Input.GetKeyUp(KeyCode.E))
+                {
+                    tap = interactionPending && !heldLong;
+                    rightPressAt = -1f;
+                    interactionPending = false;
+                }
+            }
+            LeanIntent = IsSliding || IsProne || IsSprinting || IsParachuting || TacticalActionActive ?
+                0 : (right ? 1 : 0) - (left ? 1 : 0);
+            Lean.Advance(LeanIntent, IsCrouched, Time.deltaTime);
+            return tap;
+        }
+
+        private void ResetLeanInput()
+        {
+            rightPressAt = -1f;
+            interactionPending = false;
+            LeanIntent = 0;
+            if (Lean != null && Lean.Amount != 0f) Lean.SetPose(0f, IsCrouched);
+        }
+
         private bool ResolveSprintInput(Vector2 input, bool sprintHeld, bool fireHeld, bool aimHeld)
         {
+            if (fireHeld || aimHeld) InterruptSprint();
             if (!sprintHeld) sprintInterrupted = false;
-            else if (fireHeld || aimHeld) InterruptSprint();
-            SprintRequested = sprintHeld && !sprintInterrupted && input.y > .1f &&
+            SprintRequested = sprintHeld && !sprintInterrupted && !placingCrate && EquipmentLower <= .08f && !TacticalActionActive && input.y > .1f &&
                 !prone && !crouched && !Reloading && !IsSliding;
             return SprintRequested && controller.isGrounded;
         }
 
         private void InterruptSprint()
         {
+            if (sprinting) sprintReleasedAt = Time.time;
             sprinting = false;
             SprintRequested = false;
             sprintInterrupted = true;
@@ -500,7 +580,22 @@ namespace Ironfront.UnityPrototype
             if (CurrentVehicle != null) UpdateVehicleCamera();
             else if (runtime != null && runtime.MatchStarted && Alive)
                 UpdateInfantryPresentation();
+            else if (IsDowned && viewCamera != null) PoseDownedCamera();
             RefreshHeldPresentation();
+            FlushQueuedShot();
+        }
+
+        private void FlushQueuedShot()
+        {
+            if (queuedShot && Time.time >= sprintReleasedAt + SprintReadySeconds)
+            {
+                queuedShot = false;
+                if (CanUseHeldEquipment && !Reloading && !switchRequested && !placingCrate && !runtime.IsNetworkReplica)
+                {
+                    soldierVisual.RefreshPose();
+                    Fire();
+                }
+            }
         }
 
         private void StepInfantryGravity(float dt)
@@ -516,7 +611,7 @@ namespace Ironfront.UnityPrototype
         {
             Vector3 bottom = transform.position + Vector3.up * .36f;
             Vector3 top = transform.position + Vector3.up * 1.44f;
-            return !Physics.CheckCapsule(bottom, top, .31f, ~(1 << 2),
+            return !Physics.CheckCapsule(bottom, top, .31f, PrototypeVehicleContact.InfantryMovementMask,
                 QueryTriggerInteraction.Ignore);
         }
 
@@ -526,7 +621,9 @@ namespace Ironfront.UnityPrototype
             PositionInfantryCamera(blend);
             float targetFov = IsAiming ?
                 (HeldEquipment == PrototypeHeldEquipment.AntiAirLauncher ? AntiAirAimFieldOfView :
-                    HeldEquipment == PrototypeHeldEquipment.Launcher ? 42f : ActiveWeapon.Id == PrototypeWeaponId.Sniper ? 40f : 54f) :
+                    HeldEquipment == PrototypeHeldEquipment.Launcher ? 42f :
+                    ActiveKit.Attachments.optic == IF27Optic.Prism ? (infantryThirdPerson ? FieldOfViewForZoom(2f) : 76f) :
+                    ActiveWeapon.Id == PrototypeWeaponId.Sniper ? 40f : 54f) :
                 sprinting ? 82f : 76f;
             viewCamera.fieldOfView = Mathf.Lerp(viewCamera.fieldOfView, targetFov, blend);
 
@@ -535,11 +632,11 @@ namespace Ironfront.UnityPrototype
             float reload = Reloading ? Mathf.Clamp01(1f -
                 (ActiveKit.ReloadEndsAt - Time.time) / ActiveWeapon.ReloadSeconds) : 0f;
             float reloadDip = Reloading ? Mathf.Sin(reload * Mathf.PI) : 0f;
-            float stride = moveAmount * (sprinting ? 1f : .45f);
+            float stride = soldierVisual.MovementWeight * (IsAiming ? .28f : .65f);
             float gait = soldierVisual != null ? soldierVisual.GaitPhase : 0f;
             float sprintMotion = soldierVisual != null ? soldierVisual.SprintMotionWeight : 0f;
             float bob = sprinting ? Mathf.Sin(gait * 2f) * .010f * sprintMotion :
-                Mathf.Sin(Time.time * 9f) * .013f * stride;
+                -Mathf.Cos(gait * 2f) * .013f * stride * (1f-soldierVisual.AirWeight);
             Vector3 home = new Vector3(0f, bob - reloadDip * .16f, 0f);
             if (sprinting || IsSliding) home += new Vector3(0f, -.07f, -.04f);
             rifle.transform.localPosition = Vector3.Lerp(rifle.transform.localPosition, home, blend);
@@ -571,8 +668,8 @@ namespace Ironfront.UnityPrototype
                     (IsSliding ? -11f : 0f));
                 if(firstPersonArt!=null && Reloading)
                     firstPose=firstPersonArt.UsesHandCandidate?Quaternion.Slerp(Quaternion.identity,firstPersonArt.ReloadViewRotation,firstPersonArt.ReloadPoseWeight(reload)):Quaternion.Euler(-10f*reloadDip,-22f*reloadDip,-22f*reloadDip);
-                if(firstPersonArt!=null && Reloading && firstPersonArt.TrySourceReloadView(reload,out var sourcePosition,out var sourceRotation))
-                {firstHome=sourcePosition;firstPose=sourceRotation;}
+                if(firstPersonArt!=null && Reloading && firstPersonArt.TryGetReloadView(reload,out var reloadPosition,out var reloadRotation))
+                {firstHome=reloadPosition;firstPose=reloadRotation;}
                 if(firstPersonArt!=null && !Reloading)
                 {
                     float age=Time.time-lastShotAt;
@@ -587,19 +684,29 @@ namespace Ironfront.UnityPrototype
                     firstHome = new Vector3(-.20f + sway * .018f, -.36f + bob, .60f);
                     firstPose = Quaternion.Euler(-24f + sway * 2f, -48f, 12f + sway * 1.5f);
                 }
+                float brace = soldierVisual.BraceWeight;
+                float settle = soldierVisual.LandingWeight;
+                float lower = Mathf.Max(EquipmentLower, CrateHandsBusy);
+                firstHome += new Vector3(.035f,-.26f,-.04f)*lower +
+                    new Vector3(.032f,-.10f,.025f)*brace + Vector3.down*(.055f*settle+.022f*soldierVisual.AirWeight);
+                firstPose *= Quaternion.Euler(38f*lower + 11f*brace + 7f*settle, -9f*lower, -12f*lower-8f*brace);
+                float viewBlend = Time.time - sprintReleasedAt < .19f || lower > .01f ?
+                    1f-Mathf.Exp(-35f*Time.deltaTime) : blend;
                 firstPersonWeapon.transform.localPosition = Vector3.Lerp(
-                    firstPersonWeapon.transform.localPosition, firstHome, blend);
+                    firstPersonWeapon.transform.localPosition, firstHome, viewBlend);
                 firstPersonWeapon.transform.localRotation = Quaternion.Slerp(
-                    firstPersonWeapon.transform.localRotation, firstPose, blend);
+                    firstPersonWeapon.transform.localRotation, firstPose, viewBlend);
             }
             if(rifleArt!=null)rifleArt.SetPresentation(Reloading,reload,Time.time-lastShotAt);
             if(firstPersonArt!=null)firstPersonArt.SetPresentation(Reloading,reload,Time.time-lastShotAt);
+            if (firstPersonArt != null && !Reloading && !infantryThirdPerson)
+                firstPersonArt.BraceViewHand(viewCamera.transform, soldierVisual.BraceWeight, CrateHandsBusy, CrateHandPoint, CrateRightHandPoint, SupplyReach, SupplyReachPoint);
             if(firstPersonArt!=null)firstPersonArt.SetAiming(IsAiming && !Reloading && !infantryThirdPerson);
         }
 
         private void PositionInfantryCamera(float blend)
         {
-            float eyeHeight = prone ? .65f : crouched ? 1.05f : 1.65f;
+            float eyeHeight = soldierVisual.StanceHeight - .035f * soldierVisual.LandingWeight;
             if (IsSliding)
             {
                 float enter = Mathf.SmoothStep(0f, 1f, Slide.Elapsed / PrototypeSlideState.EnterDuration);
@@ -607,12 +714,27 @@ namespace Ironfront.UnityPrototype
                 if (Slide.Recovering) eyeHeight = Mathf.Lerp(eyeHeight, Slide.StandExit ? 1.65f : 1.05f,
                     Mathf.SmoothStep(0f, 1f, Slide.Recovery));
             }
-            viewCamera.transform.rotation = transform.rotation * Quaternion.Euler(pitch, 0f, 0f);
-            Vector3 focus = transform.position + Vector3.up * eyeHeight;
+            float placement = infantryThirdPerson ? 0f : TacticalPlacementWeight;
+            eyeHeight=Mathf.Lerp(eyeHeight,.60f,placement);
+            float viewPitch=Mathf.Lerp(pitch,Mathf.Max(pitch,58f),placement);
+            Vector3 focus = transform.position + Vector3.up * eyeHeight + transform.forward*(.18f*placement);
+            if (!infantryThirdPerson && placingCrate)
+            {
+                Vector3 handCenter = (CrateHandPoint + CrateRightHandPoint) * .5f;
+                focus += transform.forward * (.13f * CrateHandsBusy + .17f * CrateBend);
+                focus.y = Mathf.Lerp(focus.y, crateSite.y + .78f, CrateBend);
+                Vector3 toBox = handCenter - focus;
+                float angle = Mathf.Atan2(-toBox.y, Mathf.Max(.05f, Vector3.Dot(toBox, transform.forward))) * Mathf.Rad2Deg;
+                viewPitch = Mathf.LerpAngle(viewPitch, angle, CrateHandsBusy);
+            }
+            viewCamera.transform.rotation = transform.rotation * Quaternion.Euler(viewPitch, 0f, -Lean.Amount * (infantryThirdPerson ? 4f : 12f));
             if (!infantryThirdPerson)
             {
                 float phase = soldierVisual != null ? soldierVisual.GaitPhase : 0f;
-                float weight = !IsSliding && soldierVisual != null ? soldierVisual.SprintMotionWeight : 0f;
+                float stride = soldierVisual.SprintMotionWeight;
+                float steady = IsAiming || IsProne ? .09f : IsCrouched ? .22f : .34f;
+                float weight = IsSliding ? 0f : Mathf.Lerp(steady * soldierVisual.MovementWeight, 1f, stride) *
+                    (1f - soldierVisual.AirWeight);
                 // Tiny, stride-driven head movement: two landings per cycle,
                 // one side-to-side weight shift. Never add onto last frame's rotation.
                 Vector3 offset = new Vector3(Mathf.Sin(phase) * .012f,
@@ -627,14 +749,20 @@ namespace Ironfront.UnityPrototype
                     Mathf.Sin(phase * 2f) * .20f * weight,
                     Mathf.Sin(phase) * .10f * weight,
                     -Mathf.Sin(phase) * .30f * weight);
-                viewCamera.transform.position = Vector3.Lerp(
-                    viewCamera.transform.position, focus, blend);
+                Vector3 eye = Vector3.Lerp(viewCamera.transform.position, focus + Lean.Offset, blend);
+                // The lateral pose is smoothed and collision-limited already. Applying
+                // its full value here also retracts immediately when stepping against cover.
+                float lateral = Vector3.Dot(eye - focus, transform.right);
+                viewCamera.transform.position = eye + transform.right *
+                    (Vector3.Dot(Lean.Offset, transform.right) - lateral);
                 return;
             }
-            float shoulder = IsAiming ? .38f : .65f;
+            focus += Lean.Offset;
+            float shoulder = (IsAiming ? .38f : .65f) * (1f + 2f * Mathf.Min(0f, Lean.Amount));
             float distance = IsAiming ? 1.65f : 3.4f;
             Vector3 desired = focus + transform.right * shoulder -
                 viewCamera.transform.forward * distance;
+            desired = Vector3.Lerp(viewCamera.transform.position, desired, blend);
             Vector3 travel = desired - focus;
             float nearest = travel.magnitude;
             Physics.SyncTransforms();
@@ -645,15 +773,20 @@ namespace Ironfront.UnityPrototype
                 nearest = Mathf.Min(nearest, hit.distance);
             }
             if (nearest < travel.magnitude)
-                desired = focus + travel.normalized * Mathf.Max(.20f, nearest - .08f);
-            viewCamera.transform.position = Vector3.Lerp(
-                viewCamera.transform.position, desired, blend);
+                desired = focus + travel.normalized * Mathf.Max(0f, nearest - .08f);
+            viewCamera.transform.position = desired;
         }
 
         private void TryEnterVehicle()
         {
             if (runtime == null || runtime.IsNetworkReplica || !Alive ||
                 runtime.Match.Winner.HasValue) return;
+            IPrototypeVehicle closest = NearbyEnterableVehicle();
+            if (closest != null) EnterVehicle(closest);
+        }
+
+        internal IPrototypeVehicle NearbyEnterableVehicle()
+        {
             IPrototypeVehicle closest = null;
             float nearest = 5.5f;
             foreach (IPrototypeVehicle candidate in runtime.Vehicles)
@@ -670,8 +803,7 @@ namespace Ironfront.UnityPrototype
                 closest = candidate;
                 nearest = distance;
             }
-            if (closest == null) return;
-            EnterVehicle(closest);
+            return closest;
         }
 
         public bool TrySwitchVehicleSeat(int seat)
@@ -690,6 +822,7 @@ namespace Ironfront.UnityPrototype
                     vehicleLookYaw = 0f;
                     vehicleWorldLookYaw = CurrentVehicle.VehicleTransform.eulerAngles.y;
                     motorcycleCameraValid = false;
+                    seatChangedAt = Time.time;
                 }
                 UpdateVehicleCamera();
                 if (soldierVisual != null) soldierVisual.RefreshPose(true);
@@ -707,6 +840,9 @@ namespace Ironfront.UnityPrototype
             }
             else if (seat != 0 || !closest.TrySetDriver(this)) return false;
             ClearHeldEquipment();
+            ResetLeanInput();
+            ResetActionMotion();
+            seatChangedAt = Time.time;
             CurrentVehicle = closest;
             parachuting = false;
             VehicleSeatStatus = "";
@@ -794,7 +930,9 @@ namespace Ironfront.UnityPrototype
                 heading = motorcycleCameraHullYaw + vehicleLookYaw;
             }
             else motorcycleCameraValid = false;
-            Quaternion look = Quaternion.Euler(pitch, heading, 0f);
+            float seatAge = Mathf.Clamp01((Time.time-seatChangedAt)/.28f);
+            float settle = Mathf.Sin(seatAge * Mathf.PI) * (1f-seatAge);
+            Quaternion look = Quaternion.Euler(pitch + settle*2.5f, heading, settle*1.8f);
             viewCamera.transform.rotation = look;
             viewCamera.fieldOfView = CurrentVehicle is PrototypeTankVehicle ?
                 (vehicleFirstPerson ? 56f : 72f) :
@@ -803,7 +941,7 @@ namespace Ironfront.UnityPrototype
             {
                 // Preserve enough horizontal view for both real grips when a
                 // narrow window would otherwise crop the driver's hands.
-                float gripView = 2f * Mathf.Atan(Mathf.Tan(37.5f * Mathf.Deg2Rad) /
+                float gripView = 2f * Mathf.Atan(Mathf.Tan(48.5f * Mathf.Deg2Rad) /
                     Mathf.Max(.55f, viewCamera.aspect)) * Mathf.Rad2Deg;
                 viewCamera.fieldOfView = Mathf.Max(72f, gripView);
             }
@@ -843,6 +981,9 @@ namespace Ironfront.UnityPrototype
             Vector3 exit = FindSafeExit(vehicle);
             vehicle.RemoveDriver(this);
             CurrentVehicle = null;
+            ResetActionMotion();
+            soldierVisual.ResetBodyMotion();
+            soldierVisual.SampleGroundContact(false, airborneExit ? -5f : -3.5f, .04f);
             parachuting = airborneExit;
             VehicleSeatStatus = "";
             controller.enabled = false;
@@ -920,10 +1061,13 @@ namespace Ironfront.UnityPrototype
 
         private void Fire()
         {
-            if (HeldEquipment != PrototypeHeldEquipment.Firearm) return;
+            if (queuedShot || HeldEquipment != PrototypeHeldEquipment.Firearm || TacticalActionActive || placingCrate || EquipmentLower > .08f) return;
             InterruptSprint();
             PrototypeInfantryKit weaponKit = ActiveKit;
-            if (weaponKit.Ammo == 0) { weaponKit.StartReload(Time.time); return; }
+            if (weaponKit.Ammo == 0) { queuedShot = false; weaponKit.StartReload(Time.time); return; }
+            if (Time.time < sprintReleasedAt + SprintReadySeconds) { queuedShot = true; return; }
+            queuedShot = false;
+            resuppliedAt = -10f;
             bool aimedShot = IsAiming;
             if (!weaponKit.TryFire(Time.time)) return;
             lastShotAt = Time.time;
@@ -939,7 +1083,7 @@ namespace Ironfront.UnityPrototype
             if(firingArt!=null)origin=firingArt.Muzzle.position;
             Vector3 direction = (target - origin).normalized;
             PrototypeBallisticProjectile.LaunchBullet(runtime, Team, transform,
-                origin, direction, weaponKit.Weapon);
+                origin, direction, weaponKit.Weapon, muzzleSocket: firingArt != null ? firingArt.Muzzle : null);
             if (weaponKit.Ammo == 0) weaponKit.StartReload(Time.time);
         }
 
@@ -1031,6 +1175,9 @@ namespace Ironfront.UnityPrototype
 
         private bool EquipHeld(PrototypeHeldEquipment kind)
         {
+            if (placingCrate) return false;
+            queuedShot = switchRequested = false;
+            switchAt = -10f;
             if (HeldEquipment == kind) return true;
             ClearHeldEquipment();
             HeldEquipment = kind;
@@ -1042,19 +1189,6 @@ namespace Ironfront.UnityPrototype
             heldEquipmentVisual.transform.localPosition = Vector3.zero;
             heldEquipmentVisual.transform.localScale = Vector3.one *
                 (kind == PrototypeHeldEquipment.Throwable ? 1.3f : 1f);
-            firstPersonEquipment = kind == PrototypeHeldEquipment.AntiAirLauncher ?
-                PrototypeEquipmentVisual.BuildAntiAirLauncher(viewCamera.transform, runtime) :
-                kind == PrototypeHeldEquipment.Launcher ?
-                PrototypeEquipmentVisual.BuildLauncher(viewCamera.transform, runtime) :
-                PrototypeEquipmentVisual.BuildThrowable(viewCamera.transform, loadout.throwable, runtime);
-            PrototypeEquipmentVisual.AddHeldHands(firstPersonEquipment.transform, kind, runtime, Team);
-            PrototypeEquipmentArt.ForceNearLod(firstPersonEquipment);
-            firstPersonEquipment.transform.localScale = Vector3.one *
-                (kind == PrototypeHeldEquipment.Throwable ? 1f : .6f);
-            firstPersonEquipment.transform.localPosition = kind != PrototypeHeldEquipment.Throwable ?
-                new Vector3(.30f, -.28f, .67f) : new Vector3(.30f, -.22f, .63f);
-            foreach (Transform item in firstPersonEquipment.GetComponentsInChildren<Transform>())
-                item.gameObject.layer = 2;
             soldierVisual.SetHeldEquipment(heldEquipmentVisual, kind);
             ApplyPerspectiveVisibility();
             RefreshHeldPresentation();
@@ -1065,9 +1199,10 @@ namespace Ironfront.UnityPrototype
 
         public void ClearHeldEquipment()
         {
+            ResetTacticalAction();
             ResetAntiAirLock();
             aiming = false;
-            if (HeldEquipment == PrototypeHeldEquipment.Firearm && heldEquipmentVisual == null && firstPersonEquipment == null)
+            if (HeldEquipment == PrototypeHeldEquipment.Firearm && heldEquipmentVisual == null)
             {
                 throwableTrajectory?.SetVisible(false);
                 return;
@@ -1078,13 +1213,7 @@ namespace Ironfront.UnityPrototype
                 heldEquipmentVisual.SetActive(false);
                 Destroy(heldEquipmentVisual);
             }
-            if (firstPersonEquipment != null)
-            {
-                firstPersonEquipment.SetActive(false);
-                Destroy(firstPersonEquipment);
-            }
             heldEquipmentVisual = null;
-            firstPersonEquipment = null;
             soldierVisual?.SetHeldEquipment(null, PrototypeHeldEquipment.Firearm);
             throwableTrajectory?.SetVisible(false);
             ApplyPerspectiveVisibility();
@@ -1101,48 +1230,30 @@ namespace Ironfront.UnityPrototype
                 throwableTrajectory?.SetVisible(false);
                 return;
             }
-            float blend = 1f - Mathf.Exp(-16f * Mathf.Max(Time.deltaTime, .001f));
-            if (heldEquipmentVisual != null)
+            if (TacticalPresentation)
             {
-                heldEquipmentVisual.transform.localRotation = Quaternion.Euler(pitch * .7f, 0f, 0f);
-                heldEquipmentVisual.transform.localPosition = Vector3.zero;
+                // The soldier's final pose layer owns both arms and the prop.
+                // Keep the gameplay trajectory, without overwriting that pose
+                // with a camera-mounted static model on each LateUpdate.
+                if (heldEquipmentVisual!=null && !TacticalActionActive)
+                    heldEquipmentVisual.transform.localRotation=Quaternion.Euler(pitch*.7f,0f,0f);
+                soldierVisual.RefreshPose(true);
+                if(HeldEquipment==PrototypeHeldEquipment.Throwable && !TacticalActionActive && throwableTrajectory!=null)
+                {
+                    GetThrowableLaunch(out Vector3 release,out Vector3 flight);
+                    throwableTrajectory.UpdatePath(release,flight,loadout.throwable==PrototypeThrowableId.Smoke?14f:PrototypeThrowableTrajectory.FuseSeconds);
+                }
+                else throwableTrajectory?.SetVisible(false);
+                return;
             }
-            if (firstPersonEquipment != null)
-            {
-                Vector3 target = HeldEquipment == PrototypeHeldEquipment.AntiAirLauncher ?
-                    (IsAiming ? new Vector3(.24f, -.27f, .78f) : new Vector3(.30f, -.28f, .67f)) :
-                    HeldEquipment != PrototypeHeldEquipment.Throwable ?
-                    (IsAiming ? new Vector3(-.09f, -.114f, .54f) : new Vector3(.30f, -.28f, .67f)) :
-                    new Vector3(.30f, -.22f, .63f);
-                if (sprinting || IsSliding) target += new Vector3(.03f, -.09f, -.025f);
-                firstPersonEquipment.transform.localPosition = Vector3.Lerp(
-                    firstPersonEquipment.transform.localPosition, target, blend);
-                firstPersonEquipment.transform.localRotation = Quaternion.identity;
-            }
-            if (HeldEquipmentVisual != null) KeepEquipmentAboveGround(HeldEquipmentVisual);
-            if (HeldEquipment == PrototypeHeldEquipment.Throwable && throwableTrajectory != null)
-            {
-                GetThrowableLaunch(out Vector3 origin, out Vector3 velocity);
-                throwableTrajectory.UpdatePath(origin, velocity, loadout.throwable == PrototypeThrowableId.Smoke ? 14f : PrototypeThrowableTrajectory.FuseSeconds);
-            }
-        }
-
-        private static void KeepEquipmentAboveGround(GameObject model)
-        {
-            Renderer[] renderers = model.GetComponentsInChildren<Renderer>();
-            if (renderers.Length == 0) return;
-            float minimum = float.PositiveInfinity;
-            foreach (Renderer renderer in renderers) minimum = Mathf.Min(minimum, renderer.bounds.min.y);
-            Vector3 position = model.transform.position;
-            float floor = PrototypeLayout.HeightAt(position.x, position.z) + .045f;
-            if (minimum < floor) model.transform.position += Vector3.up * (floor - minimum);
         }
 
         public void GetThrowableLaunch(out Vector3 origin, out Vector3 velocity)
         {
             Transform held = HeldEquipmentVisual != null ? HeldEquipmentVisual.transform :
                 viewCamera.transform;
-            origin = held.position + viewCamera.transform.forward * .26f + Vector3.up * .03f;
+            origin = TacticalActionActive && tacticalAction==PrototypeTacticalAction.Throw ? held.position :
+                held.position + viewCamera.transform.forward * .26f + Vector3.up * .03f;
             origin = SafeEquipmentReleaseOrigin(origin, PrototypeThrowableTrajectory.CollisionRadius,
                 out _, out _);
             Vector3 target = InfantryAimPoint(viewCamera.transform.forward, 35f);
@@ -1178,7 +1289,9 @@ namespace Ironfront.UnityPrototype
         public void GetRocketLaunch(out Vector3 origin, out Vector3 direction)
         {
             Transform launcher = HeldEquipmentVisual != null ? HeldEquipmentVisual.transform : viewCamera.transform;
-            Vector3 desired = launcher.TransformPoint(new Vector3(0f, 0f, .76f));
+            var launcherArt = HeldEquipmentVisual != null ? HeldEquipmentVisual.GetComponent<PrototypeLauncherArt>() : null;
+            Vector3 desired = launcherArt != null ? launcherArt.Muzzle.position :
+                launcher.TransformPoint(new Vector3(0f, 0f, .76f));
             origin = SafeEquipmentReleaseOrigin(desired, .09f, out Vector3 contact, out bool blocked);
             Vector3 target = blocked ? contact : InfantryAimPoint(viewCamera.transform.forward, 160f);
             direction = (target - origin).normalized;
@@ -1187,26 +1300,22 @@ namespace Ironfront.UnityPrototype
 
         public bool TryUseHeldEquipment()
         {
-            if (!CanUseHeldEquipment || Time.time < nextEquipmentUseAt) return false;
+            if (!CanUseHeldEquipment || TacticalActionActive || Time.time < nextEquipmentUseAt) return false;
             if (HeldEquipment == PrototypeHeldEquipment.Throwable && throwableCount > 0)
             {
-                ThrowEquipment();
-                nextEquipmentUseAt = Time.time + .50f;
-                return true;
+                return BeginTacticalAction(PrototypeTacticalAction.Throw,loadout.throwable==PrototypeThrowableId.Smoke?"smoke":"frag",1.1f,1.1f * PrototypeSoldierVisual.ThrowReleasePhase);
             }
             if (HeldEquipment == PrototypeHeldEquipment.Launcher &&
                 Class == PrototypeInfantryClass.Engineer && rocketCount > 0)
             {
-                FireRocket();
-                nextEquipmentUseAt = Time.time + .85f;
-                return true;
+                return BeginTacticalAction(PrototypeTacticalAction.Launcher,"anti-armor",1.2f,.45f);
             }
             if (HeldEquipment == PrototypeHeldEquipment.AntiAirLauncher &&
                 Class == PrototypeInfantryClass.Engineer && antiAirMissileCount > 0)
             {
-                if (!FireAntiAirMissile()) return false;
-                nextEquipmentUseAt = Time.time + .85f;
-                return true;
+                if(antiAirLock==null || !antiAirLock.CanFire(IsAiming))
+                {ShowSupplyStatus("AA MISSILE: AIM FOR 5 SECONDS TO LOCK");return false;}
+                return BeginTacticalAction(PrototypeTacticalAction.Launcher,"anti-air",1.2f,.45f);
             }
             return false;
         }
@@ -1227,7 +1336,7 @@ namespace Ironfront.UnityPrototype
             lastShotAt = Time.time;
             if (target is PrototypeCombinedArmsVehicle warned) warned.WarnIncoming();
             ResetAntiAirLock(false);
-            if (antiAirMissileCount == 0) ClearHeldEquipment();
+            if (antiAirMissileCount == 0 && !TacticalActionActive) ClearHeldEquipment();
             SupportStatus = "AA MISSILE " + antiAirMissileCount + " LEFT";
             supportStatusUntil = Time.time + 2f;
             return true;
@@ -1239,28 +1348,39 @@ namespace Ironfront.UnityPrototype
                 CurrentVehicle != null) return;
             GetThrowableLaunch(out Vector3 origin, out Vector3 velocity);
             throwableCount--;
-            var projectile = new GameObject(loadout.throwable == PrototypeThrowableId.Smoke ?
+            LaunchThrowable(loadout.throwable,origin,velocity,Team,transform,controller,heldEquipmentVisual);
+            throwableTrajectory?.SetVisible(false);
+            if(!TacticalActionActive)ClearHeldEquipment();
+            SupportStatus = (loadout.throwable == PrototypeThrowableId.Frag ? "FRAG " : "SMOKE ") +
+                throwableCount + " LEFT";
+            supportStatusUntil = Time.time + 2f;
+        }
+
+        internal void LaunchThrowable(PrototypeThrowableId kind,Vector3 origin,Vector3 velocity,
+            PrototypeTeam side,Transform owner,Collider ownerCollider,GameObject heldVisual=null)
+        {
+            var projectile = new GameObject(kind == PrototypeThrowableId.Smoke ?
                 "Smoke grenade" : "Fragmentation grenade");
             projectile.transform.position = origin;
             SphereCollider grenadeCollider = projectile.AddComponent<SphereCollider>();
             grenadeCollider.radius = PrototypeThrowableTrajectory.CollisionRadius;
-            if (controller != null) Physics.IgnoreCollision(grenadeCollider, controller);
-            GameObject grenadeModel = PrototypeEquipmentVisual.BuildThrowable(projectile.transform, loadout.throwable, runtime);
+            if (ownerCollider != null) Physics.IgnoreCollision(grenadeCollider, ownerCollider);
+            GameObject grenadeModel = PrototypeEquipmentVisual.BuildThrowable(projectile.transform, kind, runtime);
+            if(heldVisual!=null)
+            {
+                grenadeModel.transform.rotation=heldVisual.transform.rotation;
+                grenadeModel.transform.localScale=heldVisual.transform.lossyScale;
+            }
             PrototypeThrowableVisual.RemoveSafety(grenadeModel);
             Rigidbody body = projectile.AddComponent<Rigidbody>();
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             body.linearDamping = 0f;
             body.linearVelocity = velocity;
-            body.angularVelocity = transform.right * 7f;
+            body.angularVelocity = owner.right * 7f;
             thrownProjectiles.Add(projectile);
-            throwableTrajectory?.SetVisible(false);
-            PrototypeCombatFeedback.Play(transform, PrototypeCombatSound.GrenadeThrow);
-            if (loadout.throwable == PrototypeThrowableId.Smoke) ArmSmokeGrenade(projectile);
-            else StartCoroutine(Detonate(projectile, loadout.throwable, Team));
-            ClearHeldEquipment();
-            SupportStatus = (loadout.throwable == PrototypeThrowableId.Frag ? "FRAG " : "SMOKE ") +
-                throwableCount + " LEFT";
-            supportStatusUntil = Time.time + 2f;
+            PrototypeCombatFeedback.Play(owner, PrototypeCombatSound.GrenadeThrow);
+            if (kind == PrototypeThrowableId.Smoke) projectile.AddComponent<PrototypeSmokeGrenadeFuse>().Initialize(runtime,owner,ForgetThrownProjectile);
+            else StartCoroutine(DetonateFor(projectile,kind,side,owner.GetComponent<PrototypeRemotePlayer>() as object ?? this));
         }
 
         private void FireRocket()
@@ -1272,7 +1392,7 @@ namespace Ironfront.UnityPrototype
             GetRocketLaunch(out Vector3 origin, out Vector3 direction);
             PrototypeBallisticProjectile.LaunchRocket(runtime, Team, transform, origin, direction);
             lastShotAt = Time.time;
-            if (rocketCount == 0) ClearHeldEquipment();
+            if (rocketCount == 0 && !TacticalActionActive) ClearHeldEquipment();
             SupportStatus = "ANTI-ARMOR ROCKET " + rocketCount + " LEFT";
             supportStatusUntil = Time.time + 2f;
         }
@@ -1296,10 +1416,12 @@ namespace Ironfront.UnityPrototype
 
         private void OnDisable()
         {
+            ResetActionMotion();
+            ResetLeanInput();
+            ClearHeldEquipment();
             ResetAntiAirLock();
             throwableTrajectory?.SetVisible(false);
             heldEquipmentVisual?.SetActive(false);
-            firstPersonEquipment?.SetActive(false);
         }
 
         private void OnDestroy()
@@ -1355,7 +1477,10 @@ namespace Ironfront.UnityPrototype
             Destroy(lamp.GetComponent<Collider>());
         }
 
-        private IEnumerator Detonate(GameObject projectile, PrototypeThrowableId kind, PrototypeTeam throwerTeam)
+        private IEnumerator Detonate(GameObject projectile, PrototypeThrowableId kind, PrototypeTeam throwerTeam) =>
+            DetonateFor(projectile,kind,throwerTeam,this);
+
+        private IEnumerator DetonateFor(GameObject projectile,PrototypeThrowableId kind,PrototypeTeam throwerTeam,object source)
         {
             if (kind == PrototypeThrowableId.Smoke)
             {
@@ -1368,7 +1493,7 @@ namespace Ironfront.UnityPrototype
             thrownProjectiles.Remove(projectile);
             Destroy(projectile);
             if (runtime == null || !runtime.MatchStarted || runtime.Match.Winner.HasValue) yield break;
-            ApplyFragDamageForTeam(center, throwerTeam);
+            ApplyFragDamageBy(center,throwerTeam,source);
             PrototypeCombatFeedback.Explosion(runtime, center, 5.5f,
                 PrototypeCombatSound.FragExplosion);
         }
@@ -1382,7 +1507,9 @@ namespace Ironfront.UnityPrototype
 
         private void ApplyFragDamage(Vector3 center) => ApplyFragDamageForTeam(center, Team);
 
-        private void ApplyFragDamageForTeam(Vector3 center, PrototypeTeam throwerTeam)
+        private void ApplyFragDamageForTeam(Vector3 center, PrototypeTeam throwerTeam) => ApplyFragDamageBy(center,throwerTeam,this);
+
+        private void ApplyFragDamageBy(Vector3 center,PrototypeTeam throwerTeam,object source)
         {
             const float blastRadius = 5.5f;
             Physics.SyncTransforms();
@@ -1390,6 +1517,7 @@ namespace Ironfront.UnityPrototype
             var struckPlayers = new HashSet<PrototypeRemotePlayer>();
             var struckVehicles = new HashSet<IPrototypeVehicle>();
             var struckSupplies = new HashSet<PrototypeAmmoSupplyPoint>();
+            bool hitLocal=false;
             foreach (Collider hit in Physics.OverlapSphere(center, blastRadius))
             {
                 bool closestSupported = hit is BoxCollider || hit is SphereCollider ||
@@ -1398,15 +1526,20 @@ namespace Ironfront.UnityPrototype
                     closestSupported ? hit.ClosestPoint(center) :
                         hit.bounds.ClosestPoint(center));
                 float falloff = Mathf.Clamp01(1f - distance / blastRadius);
+                if (!hitLocal && Team!=throwerTeam && hit.GetComponentInParent<PrototypePlayer>()==this)
+                {
+                    hitLocal=true;
+                    ScoreFragDamage(source,this,throwerTeam,95f*falloff,()=>TakeDamageFrom(95f*falloff,center));
+                }
                 PrototypeAmmoSupplyPoint supply = hit.GetComponentInParent<PrototypeAmmoSupplyPoint>();
                 if (supply != null && struckSupplies.Add(supply)) supply.TakeDamage(95f * falloff);
                 PrototypeBot bot = hit.GetComponentInParent<PrototypeBot>();
                 if (bot != null && bot.Team != throwerTeam && struckBots.Add(bot))
-                    ScoreFragDamage(bot, throwerTeam, 95f * falloff, () =>
+                    ScoreFragDamage(source,bot, throwerTeam, 95f * falloff, () =>
                         bot.TakeDamage(95f * falloff, new Vector2(center.x, center.z)));
                 PrototypeRemotePlayer remote = hit.GetComponentInParent<PrototypeRemotePlayer>();
                 if (remote != null && remote.Team != throwerTeam && struckPlayers.Add(remote))
-                    ScoreFragDamage(remote, throwerTeam, 95f * falloff, () => remote.TakeDamageFrom(95f * falloff, center));
+                    ScoreFragDamage(source,remote, throwerTeam, 95f * falloff, () => remote.TakeDamageFrom(95f * falloff, center));
                 IPrototypeVehicle vehicle = PrototypeVehicleHit.Find(hit);
                 if (vehicle != null && vehicle.Team != throwerTeam && struckVehicles.Add(vehicle))
                 {
@@ -1415,96 +1548,38 @@ namespace Ironfront.UnityPrototype
                             closestSupported ? hit.ClosestPoint(center) : hit.bounds.ClosestPoint(center),
                             PrototypeDamageClass.Frag);
                     float hullDamage = PrototypeVehicleArmor.Resolve(vehicle, 55f * falloff, PrototypeDamageClass.Frag);
-                    if (hullDamage > 0f) ScoreFragDamage(vehicle, throwerTeam, hullDamage, () => vehicle.TakeDamage(hullDamage));
+                    if (hullDamage > 0f) ScoreFragDamage(source,vehicle, throwerTeam, hullDamage, () => vehicle.TakeDamage(hullDamage));
                 }
             }
         }
 
-        private void ScoreFragDamage(object target, PrototypeTeam throwerTeam, float amount, System.Action apply)
+        private void ScoreFragDamage(object source,object target, PrototypeTeam throwerTeam, float amount, System.Action apply)
         {
-            if (runtime.Scores != null) runtime.Scores.ApplyDamage(target, this, throwerTeam, amount, apply);
+            if (runtime.Scores != null) runtime.Scores.ApplyDamage(target, source, throwerTeam, amount, apply);
             else apply();
         }
 
         private void OnApplicationFocus(bool focused)
         {
-            if (!focused) ResetAntiAirLock();
+            if (focused) return;
+            queuedShot = false;
+            ResetAntiAirLock();
+            ResetLeanInput();
         }
 
-        private void UseSupport()
-        {
-            float now = Time.time;
-            bool used = false;
-            if (kit.Role == PrototypeInfantryClass.Assault)
-            {
-                used = kit.TryResupply(now, ActiveKit, 0f);
-                if (!used)
-                    foreach (PrototypeBot bot in runtime.Bots)
-                    {
-                        if (!bot.Alive || bot.Team != Team) continue;
-                        if (kit.TryResupply(now, bot.Kit,
-                            Vector2.Distance(MapPosition, bot.MapPosition))) { used = true; break; }
-                    }
-            }
-            else if (kit.Role == PrototypeInfantryClass.Medic)
-            {
-                if (kit.TryHeal(now, Health, 0f, out float healed))
-                {
-                    Health = healed;
-                    used = true;
-                }
-                else
-                    foreach (PrototypeBot bot in runtime.Bots)
-                    {
-                        if (!bot.Alive || bot.Team != Team) continue;
-                        if (kit.TryHeal(now, bot.Health,
-                            Vector2.Distance(MapPosition, bot.MapPosition), out healed))
-                        {
-                            bot.HealTo(healed);
-                            used = true;
-                            break;
-                        }
-                    }
-            }
-            else if (kit.Role == PrototypeInfantryClass.Engineer)
-            {
-                IPrototypeVehicle closest = null;
-                float nearest = 8f;
-                foreach (IPrototypeVehicle vehicle in runtime.Vehicles)
-                {
-                    float distance = Vector2.Distance(MapPosition, vehicle.MapPosition);
-                    if (vehicle.Team == Team && vehicle.Alive && distance < nearest)
-                    { closest = vehicle; nearest = distance; }
-                }
-                if (closest != null) used = kit.TryRepairVehicle(now, closest, nearest);
-            }
-            else if (kit.Role == PrototypeInfantryClass.Recon)
-            {
-                Vector2 site = MapPosition;
-                if (!PrototypeLayout.Collides(site, 1.5f) && kit.TryDeployBeacon(now))
-                {
-                    PlaceBeacon(site);
-                    used = true;
-                }
-            }
-            SupportStatus = kit.Role == PrototypeInfantryClass.Assault ?
-                used ? "AMMO PACK: ORDINARY AMMO ONLY" : "AMMO PACK: NO VALID AMMO TARGET" :
-                used ? "SUPPORT ACTIVE" : "NO VALID SUPPORT TARGET";
-            if (used) PrototypeCombatFeedback.Support(runtime, transform.position,
-                loadout.role);
-            supportStatusUntil = now + 2f;
-        }
+        private void UseSupport() => TryUseSupport();
 
         public PrototypeIncomingDamage LastIncomingDamage { get; private set; }
         public void TakeDamage(float amount) => TakeDamageFrom(amount, null);
 
         public void TakeDamageFrom(float amount, Vector3? sourcePosition)
         {
-            if (runtime == null || runtime.IsNetworkReplica || !Alive ||
+            if (runtime == null || runtime.BriefingActive || runtime.IsNetworkReplica || !Alive ||
                 runtime.Match.Winner.HasValue || !float.IsFinite(amount) || amount <= 0f) return;
             float previousHealth = Health;
             Health = Mathf.Max(0f, Health - kit.AbsorbDamage(amount));
             float lost = previousHealth - Health;
+            if (lost > 0f) soldierVisual.ReactToHit(lost);
             if (lost > 0f)
             {
                 LastIncomingDamage = PrototypeIncomingDamage.Record(LastIncomingDamage, lost, sourcePosition);
@@ -1558,7 +1633,7 @@ namespace Ironfront.UnityPrototype
 
         public void RequestRescue()
         {
-            if (IsDowned) rescueCalled = true;
+            if (IsDowned) { rescueCalled = true; soldierVisual.SignalRescue(); }
         }
 
         public void GiveUp(float dt)
@@ -1605,12 +1680,14 @@ namespace Ironfront.UnityPrototype
 
         private void EnterDownedPose()
         {
+            ResetLeanInput();
             ClearHeldEquipment();
             downedLookYaw = 0f;
             pitch = 0f;
             ResetReviveTracking();
             aiming = false;
             sprinting = false;
+            ResetActionMotion();
             if (controller != null)
             {
                 controller.height = .7f;
@@ -1619,8 +1696,9 @@ namespace Ironfront.UnityPrototype
             }
             if (viewCamera != null)
             {
-                viewCamera.transform.localPosition = new Vector3(.35f, .42f, -1.3f);
-                viewCamera.transform.localRotation = Quaternion.Euler(0f, 0f, 12f);
+                downCameraAt = Time.time;
+                downCameraFrom = viewCamera.transform.localPosition;
+                downCameraRotation = viewCamera.transform.localRotation;
                 viewCamera.fieldOfView = 76f;
             }
             if (soldierVisual != null) soldierVisual.SetDowned(true);
@@ -1667,13 +1745,28 @@ namespace Ironfront.UnityPrototype
             rescueCalled = false;
             ApplyPerspectiveVisibility();
             runtime.Match.RecordDeath(Team);
-            respawnAt = Time.time + 4.5f;
+            respawnAt = Time.time + PrototypeDeployment.WaveSeconds;
             if (!runtime.Match.Winner.HasValue) runtime.Frontend.Open(true);
         }
 
         public void HealTo(float health)
         {
             if (Alive) Health = Mathf.Clamp(health, Health, 100f);
+        }
+
+        internal void SyncGuestEquipment(bool secondary,int remaining)
+        {
+            if (secondaryEquipped!=secondary) EquipFirearm(secondary);
+            throwableCount=Mathf.Clamp(remaining,0,2);
+        }
+
+        internal void ResetGuestCamera() { if (viewCamera != null) PositionInfantryCamera(1f); }
+
+        public void Withdraw()
+        {
+            if (runtime == null || !runtime.MatchStarted || runtime.IsNetworkReplica || !Alive || runtime.Match.Winner.HasValue) return;
+            ForceExitVehicle(); ClearHeldEquipment(); Health=0f;
+            runtime.Scores?.ResolveDefeat(this,Team); Eliminate();
         }
 
         public bool TryDeploy(string locationId, PrototypeInfantryClass selectedClass)
@@ -1687,11 +1780,11 @@ namespace Ironfront.UnityPrototype
         {
             if (runtime == null || runtime.IsNetworkReplica || Alive ||
                 downedUntil > 0f ||
-                runtime.Match.Winner.HasValue || Time.time < respawnAt ||
+                runtime.Match.Winner.HasValue ||
                 !PrototypeDeployment.TryResolve(runtime, Team, locationId, true,
-                    out Vector2 point, out IPrototypeVehicle vehicle)) return false;
+                    out Vector2 point, out IPrototypeVehicle vehicle, RespawnRemaining)) return false;
+            PrototypeDeployment.ConsumeRally(runtime,locationId);
             ApplyLoadout(selection);
-            if (locationId == "BEACON") ConsumeBeacon();
             Respawn(point);
             if (vehicle != null)
             {
@@ -1711,6 +1804,7 @@ namespace Ironfront.UnityPrototype
 
         private void Respawn(Vector2 point)
         {
+            ResetLeanInput();
             runtime?.DamageFeedback?.Clear();
             ClearHeldEquipment();
             nextEquipmentUseAt = 0f;
@@ -1757,7 +1851,8 @@ namespace Ironfront.UnityPrototype
             antiAirMissileCount = 2;
             secondaryEquipped = false;
             if (viewCamera != null) BuildWeaponVisual();
-            if (soldierVisual != null) soldierVisual.SetDowned(false);
+            ResetActionMotion();
+            if (soldierVisual != null) { soldierVisual.SetDowned(false); soldierVisual.ResetBodyMotion(); }
             ApplyPerspectiveVisibility();
             if (controller != null) controller.enabled = true;
         }

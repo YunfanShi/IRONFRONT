@@ -61,10 +61,10 @@ namespace Ironfront.UnityPrototype.Editor
                 Check(player.TryEquipLauncher(), "engineer takes out the launcher");
                 Check(player.HeldEquipment == PrototypeHeldEquipment.Launcher &&
                     player.HeldEquipmentVisual.activeInHierarchy &&
-                    player.HeldEquipmentVisual.transform.Find("Launcher tube") != null &&
-                    player.HeldEquipmentVisual.transform.Find("Muzzle collar")?.childCount == 12 &&
-                    player.HeldEquipmentVisual.transform.Find("Optical sight") != null,
-                    "a persistent shoulder tube has a hollow collar and optical sight");
+                    player.HeldEquipmentVisual.GetComponent<PrototypeEquipmentArt>()?.AssetKey == "AntiArmorLauncher" &&
+                    player.HeldEquipmentVisual.GetComponent<PrototypeLauncherArt>()?.Muzzle != null &&
+                    player.HeldEquipmentVisual.GetComponent<LODGroup>()?.GetLODs().Length == 3,
+                    "the imported shoulder launcher has a muzzle anchor and three LODs");
                 Check(!((GameObject)Field(player, "rifle")).activeInHierarchy &&
                     !((GameObject)Field(player, "firstPersonWeapon")).activeInHierarchy,
                     "launcher replaces both firearm visuals");
@@ -100,7 +100,8 @@ namespace Ironfront.UnityPrototype.Editor
                 int rocketsBefore = player.RocketCount;
                 int ammoBefore = player.Ammo;
                 int projectilesBefore = UnityEngine.Object.FindObjectsByType<PrototypeBallisticProjectile>().Length;
-                Check(player.TryUseHeldEquipment(), "left-button equipment use fires one rocket");
+                Check(player.TryUseHeldEquipment(), "left-button equipment use starts rocket action");
+                player.TickTacticalAction(.46f);
                 Check(player.RocketCount == rocketsBefore - 1 && player.Ammo == ammoBefore &&
                     UnityEngine.Object.FindObjectsByType<PrototypeBallisticProjectile>().Length == projectilesBefore + 1,
                     "rocket use consumes one rocket and creates one physical projectile without rifle ammo");
@@ -136,6 +137,7 @@ namespace Ironfront.UnityPrototype.Editor
                 Invoke(player, "ApplyFragDamage", center);
                 Check(enemy.Health < enemyHealth && enemy.Alive && Mathf.Approximately(friendly.Health, friendlyHealth),
                     "held frag retains its existing falloff and friendly-fire protection");
+                player.TickTacticalAction(1f);
                 rocketWall = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 rocketWall.name = "Held rocket thin cover";
                 Vector3 eye = player.transform.position + Vector3.up * 1.65f;
@@ -150,7 +152,8 @@ namespace Ironfront.UnityPrototype.Editor
                 foreach (PrototypeBallisticProjectile projectile in UnityEngine.Object.FindObjectsByType<PrototypeBallisticProjectile>())
                     existingRounds.Add(projectile);
                 SetField(player, "nextEquipmentUseAt", -1f);
-                Check(player.TryUseHeldEquipment(), "held launcher actually fires while its visual muzzle penetrates thin cover");
+                Check(player.TryUseHeldEquipment(), "held launcher begins use near thin cover");
+                player.TickTacticalAction(.46f);
                 foreach (PrototypeBallisticProjectile projectile in UnityEngine.Object.FindObjectsByType<PrototypeBallisticProjectile>())
                     if (!existingRounds.Contains(projectile) &&
                         (bool)Field(projectile, "rocket") && Field(projectile, "owner") as Transform == player.transform)
@@ -172,8 +175,8 @@ namespace Ironfront.UnityPrototype.Editor
                 Check(player.TryEquipThrowable(), "3 takes out the selected frag");
                 player.RefreshHeldPresentation();
                 Check(player.ThrowableTrajectoryVisible && player.TrajectoryPointCount > 1 &&
-                    player.HeldEquipmentVisual.transform.Find("Canister") != null,
-                    "a held grenade has a canister and dotted trajectory");
+                    player.HeldEquipmentVisual.GetComponent<PrototypeEquipmentArt>()?.AssetKey == "FragGrenade",
+                    "a held grenade has the imported model and dotted trajectory");
                 SetField(player, "aiming", true);
                 Check(!player.IsAiming, "grenade holding does not enable rifle or launcher zoom");
                 var points = new List<Vector3>();
@@ -209,10 +212,11 @@ namespace Ironfront.UnityPrototype.Editor
                 player.RefreshHeldPresentation();
                 int grenadesBefore = player.ThrowableCount;
                 SetField(player, "nextEquipmentUseAt", -1f);
-                Check(player.TryUseHeldEquipment() && player.ThrowableCount == grenadesBefore - 1,
-                    "left-button use throws exactly one selected grenade");
+                Check(player.TryUseHeldEquipment() && player.ThrowableCount == grenadesBefore, "throw waits for release");
+                player.TickTacticalAction(1.11f);
+                Check(player.ThrowableCount == grenadesBefore - 1, "release throws exactly one selected grenade");
                 Check(player.HeldEquipment == PrototypeHeldEquipment.Firearm && !player.ThrowableTrajectoryVisible,
-                    "throwing returns to the firearm and clears the preview immediately");
+                    "completed throw returns to firearm and clears preview");
                 Invoke(player, "ClearThrownProjectiles");
                 Check(player.TryEquipThrowable(), "the second grenade can be held");
                 Invoke(player, "EnterDownedPose");

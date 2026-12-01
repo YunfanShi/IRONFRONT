@@ -1,0 +1,34 @@
+2026-10-31 火箭筒 / AA 模型替换
+
+正式工程：IRONFRONT/UnityProject（Unity 6000.5.10f1，URP 17.5）。
+输入对应：
+- fd465834a2e29157f528cc0bf5fff781.glb → AntiAirLauncher（黄色识别带、传感器、电池）。
+- 8615146f7446016ac03c6903ef12fbd0.glb → AntiArmorLauncher（反装甲火箭筒）。
+
+游戏资产：
+Assets/Art/Equipment/AntiArmorLauncher 和 AntiAirLauncher：三个 FBX、贴图、URP 材质。
+Assets/Resources/Equipment/AntiArmorLauncher.prefab 和 AntiAirLauncher.prefab：可加载预制体，含 LODGroup 和握持/筒口挂点。
+
+替换入口：PrototypeEquipmentVisual.BuildLauncher / BuildAntiAirLauncher 优先加载新模型，旧程序生成模型留作资源缺失时的回退。玩家手持、工程兵背挂与 AI 火箭筒均经此工厂创建。
+
+接入内容：
+- 两个模型筒身长度统一为 1.16 米，主握把对齐既有局部坐标 (0, -0.20, 0.02)。
+- 副握把根据实际模型单独设置；常规 IK 和已有战术手部接触层读取同一套挂点。
+- 玩家和 AI 均从新模型 Muzzle 挂点读取筒口位置，保留现有发射与遮挡逻辑。
+- 三级 LOD；近景约 30000 三角面，中景约 12000，远景约 7300。
+- 原 4K 贴图保留在源文件中，Unity 导入上限 2K，启用 mipmaps 与高质量压缩；单材质，双面。
+- 新可运行版本：UnityProject/Builds/LauncherModels-2026-10-31/IRONFRONT.app。
+
+执行记录：
+- unity-build-final.log：Unity 编译、开发版构建成功（858421656 bytes）。
+- import.txt：导入面数、尺寸与挂点位置。
+- player-preview/capture.txt：正式玩家装备入口加载两种模型，均含三级 LOD；6 个显示状态已采集。
+- player-preview/*.png：两种模型的第三人称、第一人称与瞄准画面。
+- player-preview.log：程序完成 LAUNCHER_PREVIEW_COMPLETE 并正常退出。
+
+按用户前文要求，没有对输入模型开展独立模型质量评审，也没有执行全游戏回归或完整动作验收。原有其他未提交修改保持。
+
+复现：
+1. Blender 运行 prepare_mounts.py 为导入 FBX 生成稳定的挂点。
+2. Unity 菜单 IRONFRONT/Art/Build Launcher Prefabs 生成预制体和材质。
+3. 使用现有 PrototypeOptimizationBuild.Build 配合 -buildOutput 构建；开发版参数 -ironfrontLauncherPreview <输出目录> 可采集本次显示画面。

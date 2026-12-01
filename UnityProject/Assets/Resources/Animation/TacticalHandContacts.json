@@ -1,0 +1,646 @@
+{
+  "poses": [
+    {
+      "item": "MedicalKit",
+      "left": {
+        "contact": {
+          "x": 0,
+          "y": 0.27,
+          "z": 0
+        },
+        "euler": {
+          "x": 90,
+          "y": 180,
+          "z": 0
+        },
+        "palmOffset": {
+          "x": 0.0,
+          "y": -0.1152968284389475,
+          "z": 0.0017513750763712421
+        },
+        "curl": 20,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 65,
+        "distalCurl": 55,
+        "pole": {
+          "x": -0.09,
+          "y": -0.42,
+          "z": -0.1
+        },
+        "restOffset": {
+          "x": 0,
+          "y": 0.02,
+          "z": -0.02
+        },
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1,
+        "sidePole": {
+          "x": -0.08,
+          "y": -0.42,
+          "z": -0.16
+        },
+        "thumbOpenOpposition": 90
+      },
+      "right": {
+        "contact": {
+          "x": 0.118,
+          "y": 0.07,
+          "z": 0
+        },
+        "euler": {
+          "x": 0,
+          "y": -90,
+          "z": 0
+        },
+        "palmOffset": {
+          "x": -0.03,
+          "y": -0.063,
+          "z": 0.055
+        },
+        "curl": 45,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": -20,
+        "distalCurl": 65,
+        "restOffset": {
+          "x": 0,
+          "y": 0.1,
+          "z": 0.2
+        },
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1
+      }
+    },
+    {
+      "item": "SupplyBag",
+      "left": {
+        "contact": {
+          "x": -0.235,
+          "y": 0.03,
+          "z": 0
+        },
+        "euler": {
+          "x": 0,
+          "y": 90,
+          "z": 0
+        },
+        "palmOffset": {
+          "x": 0.015,
+          "y": -0.063,
+          "z": 0.055
+        },
+        "curl": 45,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 20,
+        "distalCurl": 65,
+        "restOffset": {
+          "x": 0,
+          "y": 0.1,
+          "z": 0.2
+        },
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1
+      },
+      "right": {
+        "contact": {
+          "x": 0,
+          "y": 0.28,
+          "z": 0
+        },
+        "euler": {
+          "x": 90,
+          "y": 180,
+          "z": 0
+        },
+        "palmOffset": {
+          "x": 0.0,
+          "y": -0.11524177393048618,
+          "z": 0.0030110133794244293
+        },
+        "curl": 20,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 50,
+        "distalCurl": 55,
+        "pole": {
+          "x": 0.09,
+          "y": -0.42,
+          "z": -0.1
+        },
+        "restOffset": {
+          "x": 0,
+          "y": 0.02,
+          "z": -0.02
+        },
+        "thumbLatchStart": 0.85,
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1,
+        "sidePole": {
+          "x": 0.08,
+          "y": -0.42,
+          "z": -0.16
+        },
+        "thumbOpenOpposition": 90
+      },
+      "readyOffset": {
+        "x": 0.12,
+        "y": -0.19,
+        "z": 0.08
+      }
+    },
+    {
+      "item": "RepairTool",
+      "left": {
+        "contact": {
+          "x": -0.035,
+          "y": 0,
+          "z": -0.07
+        },
+        "euler": {
+          "x": -90,
+          "y": 90,
+          "z": 0
+        },
+        "palmOffset": {
+          "x": 0,
+          "y": -0.085,
+          "z": 0.012
+        },
+        "curl": 10,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 40,
+        "distalCurl": 20,
+        "restOffset": {
+          "x": 0,
+          "y": 0.1,
+          "z": 0.2
+        },
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1
+      },
+      "right": {
+        "contact": {
+          "x": 0.031,
+          "y": 0.075,
+          "z": -0.08
+        },
+        "euler": {
+          "x": 0,
+          "y": -90,
+          "z": 90
+        },
+        "palmOffset": {
+          "x": -0.03205478919615187,
+          "y": -0.1212483397018972,
+          "z": 0.0054231962134255185
+        },
+        "curl": 15,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 40,
+        "distalCurl": 40,
+        "restOffset": {
+          "x": -0.1,
+          "y": 0.07,
+          "z": 0.2
+        },
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1,
+        "distalOffsets": {
+          "x": 40,
+          "y": 40,
+          "z": 0,
+          "w": -40
+        },
+        "sidePole": {
+          "x": 0.3,
+          "y": 0.02,
+          "z": -0.25
+        },
+        "restPole": {
+          "x": -0.2,
+          "y": -0.4,
+          "z": 0.05
+        },
+        "approachOffset": {
+          "x": 0,
+          "y": 0.18,
+          "z": 0.06
+        },
+        "approachEnd": 1
+      },
+      "propScale": 0.96,
+      "readyOffset": {
+        "x": 0,
+        "y": 0,
+        "z": 0.05
+      },
+      "storedOffset": {
+        "x": 0.12,
+        "y": -0.06,
+        "z": -0.14
+      },
+      "sideClearance": 0.46,
+      "storedEuler": {
+        "x": 90,
+        "y": 0,
+        "z": 0
+      },
+      "sideHeightOffset": -0.06
+    },
+    {
+      "item": "Beacon",
+      "left": {
+        "contact": {
+          "x": -0.14,
+          "y": 0.03,
+          "z": 0
+        },
+        "euler": {
+          "x": 0,
+          "y": 90,
+          "z": 0
+        },
+        "palmOffset": {
+          "x": 0,
+          "y": -0.048,
+          "z": 0.08
+        },
+        "curl": 25,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 20,
+        "distalCurl": 45,
+        "restOffset": {
+          "x": 0.08,
+          "y": -0.02,
+          "z": -0.02
+        },
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1
+      },
+      "right": {
+        "contact": {
+          "x": 0,
+          "y": 0.23,
+          "z": 0
+        },
+        "euler": {
+          "x": 90,
+          "y": 180,
+          "z": 0
+        },
+        "palmOffset": {
+          "x": 0.0,
+          "y": -0.09526820581997453,
+          "z": 0.013475075927167804
+        },
+        "curl": 20,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 65,
+        "distalCurl": 75,
+        "pole": {
+          "x": 0.09,
+          "y": -0.42,
+          "z": -0.1
+        },
+        "restOffset": {
+          "x": 0,
+          "y": 0.02,
+          "z": -0.02
+        },
+        "thumbLatchStart": 0.85,
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1,
+        "thumbOpenOpposition": 90,
+        "sidePole": {
+          "x": 0.08,
+          "y": -0.42,
+          "z": -0.16
+        }
+      },
+      "sideHeightOffset": -0.1
+    },
+    {
+      "item": "anti-armor",
+      "left": {
+        "contact": {
+          "x": -0.045,
+          "y": -0.15,
+          "z": 0.34
+        },
+        "euler": {
+          "x": 0,
+          "y": 90,
+          "z": -90
+        },
+        "palmOffset": {
+          "x": 0,
+          "y": -0.075,
+          "z": 0.04
+        },
+        "curl": 30,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 30,
+        "distalCurl": 45,
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1,
+        "distalOffsets": {
+          "x": 24,
+          "y": 32,
+          "z": 32,
+          "w": 8
+        }
+      },
+      "right": {
+        "contact": {
+          "x": 0.04,
+          "y": -0.2,
+          "z": 0.02
+        },
+        "euler": {
+          "x": 0,
+          "y": -90,
+          "z": 90
+        },
+        "palmOffset": {
+          "x": 0.015,
+          "y": -0.07,
+          "z": 0.045
+        },
+        "curl": 45,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 30,
+        "distalCurl": 55,
+        "pole": {
+          "x": 0.12,
+          "y": -0.35,
+          "z": -0.08
+        },
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1,
+        "distalOffsets": {
+          "x": 8,
+          "y": 24,
+          "z": 32,
+          "w": -24
+        },
+        "upperArmRoll": 15
+      },
+      "propOffset": {
+        "x": 0.07500000000000001,
+        "y": -0.02,
+        "z": 0
+      }
+    },
+    {
+      "item": "anti-air",
+      "left": {
+        "contact": {
+          "x": -0.045,
+          "y": -0.15,
+          "z": 0.34
+        },
+        "euler": {
+          "x": 0,
+          "y": 90,
+          "z": -90
+        },
+        "palmOffset": {
+          "x": 0,
+          "y": -0.075,
+          "z": 0.045
+        },
+        "curl": 30,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 30,
+        "distalCurl": 45,
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1,
+        "distalOffsets": {
+          "x": 24,
+          "y": 32,
+          "z": 32,
+          "w": 8
+        }
+      },
+      "right": {
+        "contact": {
+          "x": 0.04,
+          "y": -0.2,
+          "z": 0.02
+        },
+        "euler": {
+          "x": 0,
+          "y": -90,
+          "z": 90
+        },
+        "palmOffset": {
+          "x": 0.015,
+          "y": -0.065,
+          "z": 0.04
+        },
+        "curl": 45,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 30,
+        "distalCurl": 55,
+        "pole": {
+          "x": 0.12,
+          "y": -0.35,
+          "z": -0.08
+        },
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1,
+        "upperArmRoll": 15,
+        "distalOffsets": {
+          "x": 16,
+          "y": 16,
+          "z": 16,
+          "w": 32
+        }
+      },
+      "propOffset": {
+        "x": 0.07500000000000001,
+        "y": -0.02,
+        "z": 0
+      }
+    },
+    {
+      "item": "frag",
+      "left": {
+        "contact": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "euler": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "palmOffset": {
+          "x": 0,
+          "y": -0.075,
+          "z": 0.04
+        },
+        "curl": 45,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 20,
+        "distalCurl": 65,
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1
+      },
+      "right": {
+        "contact": {
+          "x": 0.0,
+          "y": -0.085,
+          "z": 0.042
+        },
+        "euler": {
+          "x": 0,
+          "y": 0,
+          "z": 90
+        },
+        "palmOffset": {
+          "x": 0,
+          "y": -0.075,
+          "z": 0.04
+        },
+        "curl": 40,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 80,
+        "distalCurl": 20,
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1
+      },
+      "wristEuler": {
+        "x": 0,
+        "y": 0,
+        "z": -90
+      },
+      "propScale": 0.55,
+      "wristStraighten": 0.65
+    },
+    {
+      "item": "smoke",
+      "left": {
+        "contact": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "euler": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "palmOffset": {
+          "x": 0,
+          "y": -0.075,
+          "z": 0.04
+        },
+        "curl": 45,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 20,
+        "distalCurl": 65,
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1
+      },
+      "right": {
+        "contact": {
+          "x": 0.025,
+          "y": -0.0859,
+          "z": 0.03386
+        },
+        "euler": {
+          "x": 0,
+          "y": 0,
+          "z": 90
+        },
+        "palmOffset": {
+          "x": 0,
+          "y": -0.075,
+          "z": 0.04
+        },
+        "curl": 50,
+        "thumb": {
+          "x": 18,
+          "y": 0,
+          "z": 0
+        },
+        "thumbOpposition": 50,
+        "distalCurl": 15,
+        "forearmRoll": 0.35,
+        "approachClearance": 0.1
+      },
+      "wristEuler": {
+        "x": 0,
+        "y": 0,
+        "z": -90
+      },
+      "propScale": 0.65,
+      "wristStraighten": 0.65,
+      "propAxisScale": {
+        "x": 0.78,
+        "y": 1,
+        "z": 0.78
+      }
+    }
+  ]
+}

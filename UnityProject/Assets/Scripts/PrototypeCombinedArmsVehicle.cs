@@ -25,6 +25,8 @@ namespace Ironfront.UnityPrototype
 
         public PrototypeVehicleKind Kind { get; private set; }
         public string VehicleName => definition != null ? definition.Name : "VEHICLE";
+        private readonly PrototypeVehicleContact infantryContact = new PrototypeVehicleContact();
+        public BoxCollider Hull => model?.Hull;
         public PrototypeTeam Team { get; private set; }
         public bool Alive => Health > 0f;
         public bool RespawnEnabled { get; set; } = true;
@@ -211,6 +213,25 @@ namespace Ironfront.UnityPrototype
             return model.Turret.TransformPoint(new Vector3(.58f, 1.11f, .91f));
         }
         public bool TrySetDriver(PrototypePlayer player) => TrySetPlayerSeat(player, 0);
+        public bool TryReservePassenger(PrototypeRemotePlayer peer, int seat) =>
+            peer != null && peer.Team == Team && !runtime.IsNetworkReplica && seats.TryReserve(seat, peer);
+
+        public void ApplyRemoteControls(PrototypeRemotePlayer peer, PrototypeLanInput input, float dt)
+        {
+            if (!seats.Controls(peer)) return;
+            Vector3 direction = Quaternion.Euler(input.pitch,input.yaw,0f)*Vector3.forward;
+            Vector3 target = GetSeatCameraPosition(peer.Seat) + direction*WeaponRange;
+            if (peer.Seat==0)
+            {
+                if (IsAircraft) StepFlight(input.forward,input.side,input.climb,IsDownwardMachineGun ? 0f : -input.pitch*Mathf.Deg2Rad,input.sprint,input.brake,dt,true,IsDownwardMachineGun ? (float?)null : input.yaw);
+                else StepGround(input.forward,input.side,input.brake,dt);
+            }
+            if (!seats.SeatArmed(peer.Seat)) return;
+            AimAtSeat(target,dt,peer.Seat);
+            if (input.fire) FireSeatWeapon(peer.Seat);
+        }
+        public void ReleasePassenger(PrototypeRemotePlayer peer) => seats.Release(peer);
+
         public bool TrySetPlayerSeat(PrototypePlayer player, int seat)
         {
             int previous = PlayerSeat;
@@ -296,6 +317,7 @@ namespace Ironfront.UnityPrototype
                     climb, Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift),
                     IsAircraft ? climb < 0f : Input.GetKey(KeyCode.Space), dt);
             }
+            else if (seats.HasRemoteDriver) { /* Movement was integrated from the driver input packet. */ }
             else if (Occupant == null && aiControlled) UpdateAi(dt);
             else if (IsAircraft) StepFlight(0f, 0f, 0f, 0f, false, false, dt, false, null);
             else
@@ -396,6 +418,7 @@ namespace Ironfront.UnityPrototype
                 motorcycleYawRate = Mathf.MoveTowards(motorcycleYawRate, targetYawRate, 160f * dt);
                 yawRate = motorcycleYawRate;
             }
+            Quaternion startRotation = transform.rotation;
             transform.Rotate(0f, yawRate * dt, 0f, Space.World);
             Vector2 end = MapPosition + new Vector2(transform.forward.x, transform.forward.z) * Speed * dt;
             if (!ClearMove(MapPosition, end, transform.position.y))
@@ -404,13 +427,14 @@ namespace Ironfront.UnityPrototype
                 if (Kind == PrototypeVehicleKind.Motorcycle) model.UpdateMotorcycle(0f, motorcycleSteering, dt);
                 return;
             }
-            transform.position = GroundPosition(end);
+            infantryContact.Advance(runtime, this, startRotation, GroundPosition(end), dt);
             if (Kind == PrototypeVehicleKind.Motorcycle) model.UpdateMotorcycle(Speed, motorcycleSteering, dt);
         }
 
         private void StepFlight(float throttle, float side, float climb, float pitch,
             bool boost, bool brake, float dt, bool powered, float? viewYaw)
         {
+            Quaternion startRotation = transform.rotation;
             bool jet = Kind == PrototypeVehicleKind.Jet;
             float altitude = Altitude;
             enginePower = Mathf.Lerp(enginePower, powered ? 1f : 0f,
@@ -455,8 +479,10 @@ namespace Ironfront.UnityPrototype
             float ground = PrototypeLayout.HeightAt(candidate.x, candidate.z) + .05f;
             candidate.y = Mathf.Clamp(candidate.y, ground, ground + 130f);
             if (!ClearMove(MapPosition, new Vector2(candidate.x, candidate.z), Mathf.Min(transform.position.y, candidate.y)))
-            { Speed = 0f; verticalVelocity = Mathf.Max(0f, verticalVelocity); return; }
-            transform.position = candidate;
+            {
+                Speed = 0f; verticalVelocity = Mathf.Max(0f, verticalVelocity); return;
+            }
+            infantryContact.Advance(runtime, this, startRotation, candidate, dt);
             if (candidate.y <= ground + .001f) { verticalVelocity = 0f; if (!powered) Speed = 0f; }
             if (Altitude >= 129.9f) verticalVelocity = Mathf.Min(0f, verticalVelocity);
         }
@@ -488,10 +514,11 @@ namespace Ironfront.UnityPrototype
         private static Vector3 GroundPosition(Vector2 point) =>
             new Vector3(point.x, PrototypeLayout.HeightAt(point.x, point.y) + .05f, point.y);
 
-        public void AimAt(Vector3 point, float dt)
+        public void AimAt(Vector3 point, float dt) => AimAtSeat(point,dt,PlayerSeat);
+        private void AimAtSeat(Vector3 point,float dt,int seat)
         {
             if (!Alive || !definition.Armed || dt < 0f) return;
-            bool gunner = PlayerSeat == 1 || IsDownwardMachineGun;
+            bool gunner = seat == 1 || IsDownwardMachineGun;
             Transform turret = gunner ? model.GunnerTurret : model.Turret;
             Transform barrel = gunner ? model.GunnerBarrel : model.Barrel;
             if (turret == null || barrel == null) return;
@@ -575,7 +602,11 @@ namespace Ironfront.UnityPrototype
         public bool TryFireWeapon(bool missileShortcut = false)
         {
             if (!CanSimulate || !SeatCanFire || !definition.Armed) return false;
-            bool gunner = PlayerSeat == 1;
+            return FireSeatWeapon(PlayerSeat,missileShortcut);
+        }
+        private bool FireSeatWeapon(int seat,bool missileShortcut=false)
+        {
+            bool gunner = seat == 1;
             if (!gunner && definition.Guided && (WeaponSlot == 1 || missileShortcut)) return FireMissile();
             if (gunner || WeaponSlot == 1 || Kind == PrototypeVehicleKind.ReconHelicopter)
             {

@@ -5,7 +5,7 @@ using UnityEngine.UIElements;
 namespace Ironfront.UnityPrototype
 {
     // UI Toolkit owns the start screen. Combat, room and respawn HUDs remain in IMGUI.
-    public sealed class PrototypeStartMenuView : IDisposable
+    public sealed partial class PrototypeStartMenuView : IDisposable
     {
         private static readonly string[] PageNames = { "lobby", "operations", "loadout", "settings" };
         private static readonly string[] ClassNames = { "突击兵", "医疗兵", "侦察兵", "工程兵" };
@@ -113,7 +113,7 @@ namespace Ironfront.UnityPrototype
             thumbnail.image = map;
             thumbnail.scaleMode = ScaleMode.StretchToFill;
             Image lobbyArt = Require<Image>(root, "lobby-map-art");
-            lobbyArt.image = Resources.Load<Texture2D>("Menu/IndustrialFrontline061") ?? map;
+            lobbyArt.image = Resources.Load<Texture2D>("Menu/GreyRidgeFreight") ?? map;
             lobbyArt.scaleMode = ScaleMode.ScaleAndCrop;
             missionShade = PrototypeLobbyDecoration.MakeMissionShade();
             Require<VisualElement>(root, "lobby-map-shade").style.backgroundImage = new StyleBackground(missionShade);
@@ -125,6 +125,11 @@ namespace Ironfront.UnityPrototype
             operationSummary = Require<Label>(root, "operation-summary");
             conquestCard = Require<VisualElement>(root, "mode-conquest");
             breakthroughCard = Require<VisualElement>(root, "mode-breakthrough");
+            Button spawnView = Require<Button>(root, "spawn-view");
+            void RefreshSpawnView() => spawnView.text = "出生视角 · " +
+                (runtime.Player.IsFirstPerson ? "第一人称" : "第三人称");
+            RefreshSpawnView();
+            spawnView.clicked += () => { runtime.Player.TogglePerspective(); RefreshSpawnView(); };
             conquestCard.RegisterCallback<ClickEvent>(_ => SelectMode(PrototypeGameMode.Conquest));
             breakthroughCard.RegisterCallback<ClickEvent>(_ => SelectMode(PrototypeGameMode.Breakthrough));
             Require<Button>(root, "size-8v8").clicked += () => SelectedTeamSize = 8;
@@ -144,8 +149,9 @@ namespace Ironfront.UnityPrototype
             Require<Button>(root, "lan-button").clicked += RequestLan;
             Require<Button>(root, "loadout-complete").clicked += CompleteLoadout;
             Require<Button>(root, "loadout-back").clicked += CompleteLoadout;
-            Require<Button>(root, "loadout-picker-close").clicked += ClosePicker;
+            Require<Button>(root, "loadout-picker-close").clicked += HandleLoadoutBack;
             Require<Button>(root, "loadout-picker-done").clicked += ClosePicker;
+            BindGunsmith(root);
             Require<Button>(root, "loadout-complete").style.backgroundImage = new StyleBackground(buttonGrain);
             // Let Toolkit dispatch Enter to focused buttons. Handle the overview's
             // Enter and Escape once, then suppress the global start-game shortcut.
@@ -397,13 +403,15 @@ namespace Ironfront.UnityPrototype
         public void HandleLoadoutBack()
         {
             lastLoadoutKeyFrame = Time.frameCount;
-            if (pickerOpen) ClosePicker(); else if (selectedPage == 2) CompleteLoadout();
+            if (editingAttachments) LeaveGunsmith(false); else if (pickerOpen) ClosePicker(); else if (selectedPage == 2) CompleteLoadout();
         }
 
         public void HandleLoadoutAccept()
         {
             lastLoadoutKeyFrame = Time.frameCount;
-            if (pickerOpen) ClosePicker(); else if (selectedPage == 2) CompleteLoadout();
+            if (editingAttachments) LeaveGunsmith(true);
+            else if (pickerOpen) ClosePicker();
+            else if (selectedPage == 2) CompleteLoadout();
         }
 
         private void CompleteLoadout()
@@ -424,6 +432,7 @@ namespace Ironfront.UnityPrototype
 
         private void ClosePicker()
         {
+            if (editingAttachments) LeaveGunsmith(false);
             pickerOpen = false;
             Require<VisualElement>(Root, "loadout-picker").style.display = DisplayStyle.None;
             Require<VisualElement>(Root, "class-rail").SetEnabled(true);
@@ -476,7 +485,7 @@ namespace Ironfront.UnityPrototype
             gadgetInfo.text = GadgetDescription(loadout.role);
             Require<Label>(root, "throwable-name").text = loadout.throwable == PrototypeThrowableId.Frag ? "破片手雷" : "烟雾弹";
             Image primary = Require<Image>(root, "icon-primary");
-            primary.image = preview.WeaponThumbnail(loadout.primary);
+            primary.image = preview.WeaponThumbnail(loadout.primary, loadout.carbine);
             primary.scaleMode = ScaleMode.ScaleToFit;
             Image secondary = Require<Image>(root, "icon-secondary");
             secondary.image = preview.WeaponThumbnail(loadout.secondary);
@@ -500,7 +509,7 @@ namespace Ironfront.UnityPrototype
                 selectedSlot == 1 ? "副武器 · P8 手枪" : selectedSlot == 2 ? "兵种装备" : "投掷物";
             for (int i = 0; i < throwableButtons.Length; i++)
                 throwableButtons[i].EnableInClassList("selected", i == (int)loadout.throwable);
-            PrototypeWeaponDefinition weapon = PrototypeInfantryRoles.GetWeapon(
+            PrototypeWeaponDefinition weapon = loadout.carbine.Resolve(
                 selectedSlot == 1 ? loadout.secondary : loadout.primary);
             Require<Label>(root, "stat-heading").text = selectedSlot == 1 ?
                 "当前副武器  /  SECONDARY WEAPON" : "当前主武器  /  PRIMARY WEAPON";
@@ -509,7 +518,8 @@ namespace Ironfront.UnityPrototype
             Require<Label>(root, "stat-rate").text = Mathf.RoundToInt(60f / weapon.FireInterval).ToString();
             Require<Label>(root, "stat-magazine").text = weapon.Magazine.ToString();
             Require<Label>(root, "stat-range").text = weapon.EffectiveRange.ToString("0") + "m";
-            PrototypeWeaponDefinition primaryStats = PrototypeInfantryRoles.GetWeapon(loadout.primary);
+            PrototypeWeaponDefinition primaryStats = loadout.carbine.Resolve(loadout.primary);
+            Root.Q<Button>("edit-if27").style.display = selectedSlot == 0 && loadout.primary == PrototypeWeaponId.Carbine ? DisplayStyle.Flex : DisplayStyle.None;
             Require<Label>(root, "primary-stat-damage").text = primaryStats.Damage.ToString("0");
             Require<Label>(root, "primary-stat-rate").text = Mathf.RoundToInt(60f / primaryStats.FireInterval) + " RPM";
             Require<Label>(root, "primary-stat-magazine").text = primaryStats.Magazine.ToString();
@@ -521,7 +531,7 @@ namespace Ironfront.UnityPrototype
         {
             bool secondary = selectedPage == 2 && selectedSlot == 1;
             PrototypeWeaponId weapon = secondary ? loadout.secondary : loadout.primary;
-            preview.SetClass(loadout.role, weapon);
+            preview.SetOperator(loadout.role, weapon, loadout.carbine);
             previewEquipment.text = secondary ? "展示副武器" : "展示主武器";
         }
 

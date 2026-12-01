@@ -92,7 +92,9 @@ namespace Ironfront.UnityPrototype
                 Capture(camera, "held-" + kind);
                 int count = player.ThrowableCount;
                 typeof(PrototypePlayer).GetField("nextEquipmentUseAt", Hidden).SetValue(player, 0f);
-                Check(player.TryUseHeldEquipment() && player.ThrowableCount == count - 1, "Throw consumes one " + kind);
+                Check(player.TryUseHeldEquipment() && player.ThrowableCount == count, "Throw waits for release " + kind);
+                player.TickTacticalAction(.5f);
+                Check(player.ThrowableCount == count - 1, "Throw consumes one at release " + kind);
                 var projectile = GameObject.Find(kind == PrototypeThrowableId.Smoke ? "Smoke grenade" : "Fragmentation grenade");
                 Check(projectile != null && projectile.GetComponent<Rigidbody>() != null && projectile.GetComponent<SphereCollider>() != null &&
                     projectile.GetComponentInChildren<PrototypeEquipmentArt>() != null, "Imported projectile keeps physics " + kind);
@@ -105,11 +107,11 @@ namespace Ironfront.UnityPrototype
             Physics.SyncTransforms();
             Check(game.Supplies.TryDeployCrate(player, out string reason), "Deploy supply: " + reason);
             var supply = game.Supplies.Points.Last(p => p.IsDeployable);
-            CheckArt(supply.GetComponentInChildren<PrototypeEquipmentArt>(), "SupplyBag");
+            Check(supply.transform.Find("TransitCase")?.GetComponentInChildren<MeshRenderer>() != null, "Deployed ammunition case has its authored hard shell");
             Check(supply.transform.position.y > PrototypeWorldVisual.InfantrySurfaceAt(supply.transform.position.x, supply.transform.position.z),
                 "Supply sits above rendered base pad");
             Check(supply.GetComponent<BoxCollider>().size.x < .8f && supply.Health == PrototypeAmmoSupplyPoint.MaxHealth,
-                "Supply collision fits new bag; health retained");
+                "Supply collision fits the compact case; health retained");
             CaptureObject(camera, supply.gameObject, "deployed-supply");
             yield return null;
         }

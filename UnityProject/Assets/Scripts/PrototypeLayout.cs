@@ -4,10 +4,29 @@ using UnityEngine;
 
 namespace Ironfront.UnityPrototype
 {
-    // Coordinates and cover match src/world/Layout.ts in the browser game.
+    // The five original objectives anchor the expanded Grey Ridge rail district.
     public static class PrototypeLayout
     {
-        public const float MapSize = 720f;
+        public const int MapSize = 848;
+        public const float HalfMap = MapSize * .5f;
+        public const string TerrainName = "Industrial Frontline terrain";
+        public const float TrackStart = -414f, TrackEnd = 414f;
+        public static readonly Vector2[][] Roads =
+        {
+            new[] { new Vector2(-320,-296), new Vector2(-185,-210), new Vector2(-58,-180),
+                new Vector2(37,-62), new Vector2(140,65), new Vector2(301,296) },
+            new[] { new Vector2(-291,160), new Vector2(-171,116), new Vector2(-26,80),
+                new Vector2(140,113), new Vector2(302,154) },
+            new[] { new Vector2(-210,-144), new Vector2(-15,-92), new Vector2(17,80), new Vector2(-186,185) },
+            new[] { new Vector2(-320,-296), new Vector2(-351,-228), new Vector2(-352,84),
+                new Vector2(-347,184), new Vector2(-291,160) },
+            new[] { new Vector2(37,-62), new Vector2(210,-66), new Vector2(311,-60),
+                new Vector2(351,44), new Vector2(351,153), new Vector2(302,154) },
+            new[] { new Vector2(-347,184), new Vector2(-304,326), new Vector2(-170,371),
+                new Vector2(180,371), new Vector2(301,296) },
+            new[] { new Vector2(-320,-296), new Vector2(-230,-363), new Vector2(218,-363),
+                new Vector2(311,-264), new Vector2(311,-60) }
+        };
         public static readonly Vector2 BlueBase = new Vector2(-311f, -302f);
         public static readonly Vector2 RedBase = new Vector2(311f, 302f);
         public static readonly Vector2 BlueTankSpawn = new Vector2(-280f, -302f);
@@ -18,6 +37,12 @@ namespace Ironfront.UnityPrototype
             public readonly string Id;
             public readonly string Name;
             public readonly Vector2 Position;
+
+            public string ChineseName => Id switch
+            {
+                "A" => "工业区", "B" => "中央村", "C" => "铁路站台",
+                "D" => "军事基地", "E" => "通信站", _ => Name
+            };
 
             public Objective(string id, string name, float x, float z)
             {
@@ -52,6 +77,11 @@ namespace Ironfront.UnityPrototype
             new Objective("C", "Railway Station", 17f, 81f),
             new Objective("D", "Military Base", 199f, 157f),
             new Objective("E", "Communications Facility", -189f, 185f)
+        };
+
+        public static readonly Vector2[] Platforms =
+        {
+            new Vector2(-300, 61), new Vector2(302, 118), new Vector2(80, 75)
         };
 
         public static readonly IReadOnlyList<Block> Blocks = BuildBlocks();
@@ -164,8 +194,8 @@ namespace Ironfront.UnityPrototype
                 Add(p.x, p.y, 22, 20, 9, "house");
             for (int i = 0; i < 4; i++)
             {
-                Add(95 + i * 28, 53, 18, 9, 6, "railcar");
-                Add(-104 + i * 28, 130, 18, 9, 6, "railcar");
+                Add(95 + i * 28, 47, 18, 9, 6, "railcar");
+                Add(-104 + i * 28, 132, 18, 9, 6, "railcar");
             }
             Add(82, 127, 29, 22, 11, "factory");
             Add(247, 207, 43, 19, 9, "barracks");
@@ -207,6 +237,27 @@ namespace Ironfront.UnityPrototype
                 new Vector2(-14,75), new Vector2(44,88), new Vector2(12,47),
                 new Vector2(58,100) })
                 Add(p.x, p.y, 7, 4, 2.8f, "crate");
+            // Rail frontage and service roads share these footprints with physics and navigation.
+            Add(-382, 86, 46, 31, 11, "transfer");
+            Add(382, 92, 44, 32, 12, "transfer");
+            Add(6, 114, 16, 11, 10, "signal");
+            Add(-381, 160, 16, 12, 10, "signal");
+            Add(380, 174, 27, 19, 8, "waterworks");
+            Add(-381, -62, 28, 19, 8, "waterworks");
+            Add(-76, 397, 39, 21, 10, "transfer");
+            Add(63, -389, 37, 19, 9, "factory");
+            foreach (Vector2 stack in new[] {
+                new Vector2(-398,112), new Vector2(-380,112), new Vector2(-375,66),
+                new Vector2(378,66), new Vector2(398,66), new Vector2(394,117),
+                new Vector2(-112,394), new Vector2(-112,404), new Vector2(99,-390) })
+                Add(stack.x, stack.y, 13, 5.5f, 4.5f, "container");
+            foreach (Vector2 lamp in new[] {
+                new Vector2(-357,112), new Vector2(-408,68), new Vector2(358,114),
+                new Vector2(409,70), new Vector2(-55,381), new Vector2(46,-372) })
+                Add(lamp.x, lamp.y, .72f, .72f, 9f, "yardLight");
+            foreach (Vector2 center in Platforms)
+                for (int bay = -1; bay <= 1; bay++)
+                    Add(center.x + 12 * bay, center.y, .42f, .42f, 5.1f, "platformPost");
             return blocks;
         }
     }

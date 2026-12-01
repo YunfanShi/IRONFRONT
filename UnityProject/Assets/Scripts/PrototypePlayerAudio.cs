@@ -16,7 +16,8 @@ namespace Ironfront.UnityPrototype
         private Vector3 previousPosition;
         private IPrototypeVehicle previousVehicle;
         private bool previousCrouched, previousProne;
-        private float stride, sinceStep;
+        private PrototypeSoldierVisual soldier;
+        private int previousFootfall;
         private bool disposed;
         public int ActionCueCount { get; private set; }
         public int HudCueCount { get; private set; }
@@ -29,6 +30,7 @@ namespace Ironfront.UnityPrototype
         public void Initialize(PrototypeRuntime game, PrototypePlayer localPlayer)
         {
             disposed = false; runtime = game; player = localPlayer;
+            soldier = player.GetComponent<PrototypeSoldierVisual>();
             controller = player.GetComponent<CharacterController>(); current = this;
             if (actionSource == null) actionSource = Source("Local movement and equipment audio", .55f);
             if (hudSource == null) hudSource = Source("Local combat and seeker feedback audio", .45f);
@@ -77,21 +79,15 @@ namespace Ironfront.UnityPrototype
             if (dt == 0f || dt > .2f) { ResetBaseline(); return; }
             Vector3 displacement = position - previousPosition; displacement.y = 0f;
             float distance = displacement.magnitude;
-            sinceStep += dt;
-            bool moved = vehicle == null && previousVehicle == null && controller != null && controller.enabled &&
-                controller.isGrounded && !player.IsSliding && distance > .008f && distance <= Mathf.Max(.75f, dt * 24f);
-            if (!moved) stride = 0f;
-            else
+            int footfall = soldier != null ? soldier.Footfall : 0;
+            if (vehicle == null && previousVehicle == null && controller != null && controller.enabled &&
+                controller.isGrounded && !player.IsSliding && distance <= Mathf.Max(.75f, dt * 24f) &&
+                footfall != previousFootfall)
             {
-                stride += distance;
-                float length = player.IsProne ? 1.05f : player.IsCrouched ? 1.7f : player.IsSprinting ? 3.55f : 3.4f;
-                float minimum = player.IsProne ? .40f : player.IsCrouched ? .34f : player.IsSprinting ? .20f : .28f;
-                if (stride >= length && sinceStep >= minimum)
-                {
-                    Action(player.IsProne ? "StepProne" : player.IsCrouched ? "StepCrouch" : player.IsSprinting ? "StepRun" : "StepWalk");
-                    FootstepCount++; stride = 0f; sinceStep = 0f;
-                }
+                Action(player.IsProne ? "StepProne" : player.IsCrouched ? "StepCrouch" : player.IsSprinting ? "StepRun" : "StepWalk");
+                FootstepCount++;
             }
+            previousFootfall = footfall;
             previousPosition = position; previousVehicle = vehicle;
             previousCrouched = player.IsCrouched; previousProne = player.IsProne;
         }
@@ -107,7 +103,7 @@ namespace Ironfront.UnityPrototype
             if (player == null) return;
             previousPosition = player.transform.position; previousVehicle = player.CurrentVehicle;
             previousCrouched = player.IsCrouched; previousProne = player.IsProne;
-            stride = sinceStep = 0f;
+            previousFootfall = soldier != null ? soldier.Footfall : 0;
         }
         private void OnDisable()
         {

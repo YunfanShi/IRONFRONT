@@ -4,11 +4,11 @@ using System.Collections.Generic;
 namespace Ironfront.UnityPrototype
 {
     public enum PrototypeDownedAction { None, Rescue, GiveUp }
-    public enum PrototypePauseAction { None, Resume, MainMenu }
+    public enum PrototypePauseAction { None, Resume, MainMenu, Redeploy }
 
     // IMGUI start and deployment screens. PrototypeRuntime owns the match lifecycle and calls Draw
     // after applying the same logical 960x600 GUI matrix used by the in-game HUD.
-    public sealed class PrototypeFrontend
+    public sealed partial class PrototypeFrontend
     {
         private static readonly PrototypeInfantryClass[] Classes =
         {
@@ -88,8 +88,10 @@ namespace Ironfront.UnityPrototype
         private readonly PrototypeLoadout selectedLoadout;
 
         private bool redeploy;
-        private string selectedLocation = "BASE";
-        private Vector2 deploymentScroll;
+        private bool confirmWithdraw;
+        internal void ResetPauseOrder() => confirmWithdraw=false;
+        internal bool EditingDeploymentKit => kitDraft != null;
+        internal void CancelDeploymentKit() => kitDraft=null;
 
         public bool IsOpen { get; private set; }
         public bool IsDownedScreen { get; private set; }
@@ -123,6 +125,7 @@ namespace Ironfront.UnityPrototype
 
         public void Open(bool isRespawn = false)
         {
+            if (redeploy && !isRespawn) ReleaseDeploymentView();
             if (startMenu != null)
             {
                 startMenu.Dispose();
@@ -130,11 +133,7 @@ namespace Ironfront.UnityPrototype
             }
             redeploy = isRespawn;
             IsDownedScreen = false;
-            if (isRespawn)
-            {
-                selectedLocation = "BASE";
-                deploymentScroll = Vector2.zero;
-            }
+            if (isRespawn) ResetDeployment();
             LanRequested = false;
             IsOpen = true;
             Cursor.lockState = CursorLockMode.None;
@@ -152,6 +151,7 @@ namespace Ironfront.UnityPrototype
 
         public void Close()
         {
+            ReleaseDeploymentView();
             IsOpen = false;
             IsDownedScreen = false;
             if (startMenu != null)
@@ -166,6 +166,7 @@ namespace Ironfront.UnityPrototype
 
         public void Dispose()
         {
+            ReleaseDeploymentView();
             if (startMenu != null)
             {
                 startMenu.Dispose();
@@ -180,6 +181,7 @@ namespace Ironfront.UnityPrototype
 
         public void OpenDowned()
         {
+            ReleaseDeploymentView();
             redeploy = false;
             IsDownedScreen = true;
             IsOpen = true;
@@ -286,14 +288,26 @@ namespace Ironfront.UnityPrototype
                 Mathf.RoundToInt(runtime.CrosshairSize * 100f) + "%", labelStyle);
             DrawRect(new Rect(x + 430f, y + 370f, 60f, 60f), MenuCard);
             PrototypeRuntime.DrawCrosshairMark(new Vector2(x + 460f, y + 400f), 6f, 7f, false, runtime.CrosshairSize);
-            Rect resume = new Rect(x + 30f, y + 445f, 460f, 43f);
+            bool canRedeploy=runtime.Player.Alive && !runtime.Match.Winner.HasValue && (!runtime.IsNetworkReplica || runtime.SupportsDeployment);
+            Rect resume = new Rect(x + 30f, y + 445f, canRedeploy ? 228f : 460f, 43f);
+            if (canRedeploy)
+            {
+                Rect order = new Rect(x+265,y+445,225,43);
+                DrawRect(order,MenuCard);
+                GUI.Label(order, confirmWithdraw ? "确认放弃本次生命" : "重新部署",lightButtonStyle);
+                if (GUI.Button(order,GUIContent.none,GUIStyle.none))
+                {
+                    if (confirmWithdraw) { confirmWithdraw=false; return PrototypePauseAction.Redeploy; }
+                    confirmWithdraw=true;
+                }
+            }
             Rect lobby = new Rect(x + 30f, y + 497f, 460f, 43f);
             DrawRect(resume, MenuAccent);
             DrawRect(lobby, MenuCard);
             GUI.Label(resume, "继续战斗 / RESUME", darkButtonStyle);
             GUI.Label(lobby, "退出战局 · 返回大厅 / MAIN MENU", lightButtonStyle);
             GUI.Label(new Rect(x + 30f, y + 546f, 460f, 20f),
-                "3 手雷 · 4/5 导弹 · T 倍率 · P 发射 · 6 弹药箱 · E 补给 · B 支援", smallStyle);
+                "按住 Q/E 左右探头 · 轻按 E 补给或登车 · 3 手雷 · 4/5 导弹 · B 支援", smallStyle);
             if (GUI.Button(resume, GUIContent.none, GUIStyle.none))
                 return PrototypePauseAction.Resume;
             if (GUI.Button(lobby, GUIContent.none, GUIStyle.none))
@@ -314,6 +328,7 @@ namespace Ironfront.UnityPrototype
                     selectedLoadout.primary = choice.primary;
                     selectedLoadout.secondary = choice.secondary;
                     selectedLoadout.throwable = choice.throwable;
+                    selectedLoadout.carbine = choice.carbine;
                 }
                 selectedLoadout.Validate();
                 selectedLoadout.Save();
@@ -336,6 +351,7 @@ namespace Ironfront.UnityPrototype
                 selectedLoadout.primary = choice.primary;
                 selectedLoadout.secondary = choice.secondary;
                 selectedLoadout.throwable = choice.throwable;
+                selectedLoadout.carbine = choice.carbine;
                 if (startMenu.LanRequested)
                 {
                     LanRequested = true;
@@ -492,7 +508,7 @@ namespace Ironfront.UnityPrototype
             GUI.Label(new Rect(x, 100f, width, 21f), "选择战场  /  OPERATIONS", smallStyle);
             GUI.Label(new Rect(x, 127f, width, 48f), "工业前线", menuTitleStyle);
             GUI.Label(new Rect(x, 180f, width, 23f),
-                "现有可游玩战场  ·  720 × 720  ·  五个据点", labelStyle);
+                "灰岭铁路联运区  ·  848 × 848 m  ·  五个据点", labelStyle);
 
             float cardW = (width - 12f) / 2f;
             Rect liveMap = new Rect(x, 218f, cardW, 121f);
@@ -658,8 +674,8 @@ namespace Ironfront.UnityPrototype
             GUI.Label(new Rect(x + 18f, 439f, width - 36f, 23f),
                 "操作提示  /  CONTROLS", headingStyle);
             GUI.Label(new Rect(x + 18f, 464f, width - 36f, 36f),
-                "WASD 移动 · 1/2 切枪 · 3 手雷 · 4 火箭筒 · 5 防空\n" +
-                "左键使用 · 右键瞄准 · T 防空倍率 · P 发射 · 6 弹药箱 · E 补给\n" +
+                "WASD 移动 · 按住 Q/E 左右探头 · 1/2 切枪 · 3 手雷 · 4 火箭筒 · 5 防空\n" +
+                "左键使用 · 右键瞄准 · T 防空倍率 · P 发射 · 6 弹药箱 · 轻按 E 交互\n" +
                 "B 积分支援 · F1–F4 页面 · ENTER 出击 · L 联机房间", new GUIStyle(smallStyle) { fontSize = 10 });
         }
 
@@ -704,7 +720,7 @@ namespace Ironfront.UnityPrototype
             {
                 float mx = map.x + (objective.Position.x / PrototypeLayout.MapSize + .5f) *
                     map.width;
-                float my = map.y + (objective.Position.y / PrototypeLayout.MapSize + .5f) *
+                float my = map.y + (.5f - objective.Position.y / PrototypeLayout.MapSize) *
                     map.height;
                 DrawRect(new Rect(mx - 7f, my - 8f, 14f, 16f), MenuAccent);
                 GUI.Label(new Rect(mx - 5f, my - 8f, 16f, 19f), objective.Id,
@@ -727,14 +743,11 @@ namespace Ironfront.UnityPrototype
                     float noise = Mathf.PerlinNoise(x * .055f + .8f, y * .11f + 1.7f);
                     Color ground = Color.Lerp(new Color(.075f, .115f, .075f),
                         new Color(.17f, .22f, .14f), noise);
-                    float highway = Mathf.Abs(wz - wx * .62f - 6f);
-                    float crossroad = Mathf.Abs(wx + wz * .35f + 58f);
-                    if (highway < 11f || crossroad < 8f)
-                        ground = new Color(.30f, .32f, .26f);
-                    else if (highway < 16f || crossroad < 13f)
-                        ground = new Color(.19f, .23f, .19f);
-                    if (noise > .69f && highway > 19f && crossroad > 16f)
-                        ground = new Color(.052f, .12f, .075f);
+                    if (PrototypeWorldVisual.NearRoad(new Vector2(wx, wz)))
+                        ground = new Color(.34f, .32f, .25f);
+                    if (wx >= PrototypeLayout.TrackStart && wx <= PrototypeLayout.TrackEnd &&
+                        (Mathf.Abs(wz - 47f) < 3.5f || Mathf.Abs(wz - 132f) < 3.5f))
+                        ground = new Color(.50f, .46f, .34f);
                     pixels[y * textureWidth + x] = ground;
                 }
             }
@@ -789,104 +802,6 @@ namespace Ironfront.UnityPrototype
                 if (!char.IsControl(value)) result.Append(value);
             }
             return result.Length == 0 ? "Player" : result.ToString();
-        }
-
-        // Returns a requested location. The runtime/host validates it again
-        // when the deployment button is pressed.
-        public string DrawDeployment(float canvasWidth, float canvasHeight,
-            PrototypeRuntime game, bool includeVehicles, float waiting)
-        {
-            if (!IsOpen || IsDownedScreen || !redeploy || game == null) return null;
-            EnsureStyles();
-            List<PrototypeDeployment.Location> locations =
-                PrototypeDeployment.GetLocations(game, game.Player.Team, includeVehicles);
-            PrototypeDeployment.Location? selected = null;
-            foreach (PrototypeDeployment.Location location in locations)
-                if (location.Id == selectedLocation) { selected = location; break; }
-            if (!selected.HasValue) selectedLocation = "BASE";
-
-            DrawRect(new Rect(0f, 0f, canvasWidth, canvasHeight), Background);
-            float x = (canvasWidth - 920f) * .5f;
-            float y = (canvasHeight - 530f) * .5f;
-            DrawRect(new Rect(x, y, 920f, 530f), Panel);
-            DrawRect(new Rect(x, y, 920f, 4f), Accent);
-            GUI.Label(new Rect(x + 24f, y + 15f, 570f, 44f),
-                "TACTICAL DEPLOYMENT", logoStyle);
-            GUI.Label(new Rect(x + 25f, y + 62f, 700f, 25f),
-                "阵亡后选择部署位置  /  仅己方据点可用；交战据点在外围部署", smallStyle);
-
-            Rect map = new Rect(x + 25f, y + 100f, 435f, 345f);
-            DrawRect(map, Card);
-            for (int i = 1; i < 6; i++)
-            {
-                DrawRect(new Rect(map.x + i * map.width / 6f, map.y,
-                    1f, map.height), Divider);
-                DrawRect(new Rect(map.x, map.y + i * map.height / 6f,
-                    map.width, 1f), Divider);
-            }
-            foreach (PrototypeDeployment.Location location in locations)
-            {
-                if (location.Kind == "vehicle") continue;
-                float mx = map.x + (location.Center.x / PrototypeLayout.MapSize + .5f) *
-                    map.width;
-                float my = map.y + (location.Center.y / PrototypeLayout.MapSize + .5f) *
-                    map.height;
-                Rect marker = new Rect(mx - 12f, my - 12f, 24f, 24f);
-                DrawRect(marker, location.Id == selectedLocation ? Accent :
-                    location.Available ? new Color(.24f, .62f, .70f) :
-                    new Color(.43f, .38f, .38f));
-                if (GUI.Button(marker, location.Id == "BASE" ? "⌂" :
-                    location.Kind == "squad" ? "S" : location.Id))
-                    selectedLocation = location.Id;
-            }
-            float listX = x + 485f;
-            GUI.Label(new Rect(listX, y + 101f, 400f, 26f),
-                "部署地点  /  SPAWN LOCATIONS", headingStyle);
-            Rect locationView = new Rect(listX, y + 132f, 405f, 306f);
-            deploymentScroll = GUI.BeginScrollView(locationView, deploymentScroll,
-                new Rect(0f, 0f, 385f, Mathf.Max(306f, locations.Count * 28f)));
-            for (int i = 0; i < locations.Count; i++)
-            {
-                PrototypeDeployment.Location location = locations[i];
-                Rect row = new Rect(0f, i * 28f, 385f, 26f);
-                DrawRect(row, location.Id == selectedLocation ? SelectedCard :
-                    location.Available ? Card : Panel);
-                if (GUI.Button(row, GUIContent.none, GUIStyle.none))
-                    selectedLocation = location.Id;
-                GUI.Label(new Rect(row.x + 8f, row.y + 2f, 245f, 22f),
-                    location.Name, smallStyle);
-                GUI.Label(new Rect(row.x + 255f, row.y + 2f, 125f, 22f),
-                    location.Reason, smallStyle);
-            }
-            GUI.EndScrollView();
-            foreach (PrototypeDeployment.Location location in locations)
-                if (location.Id == selectedLocation) { selected = location; break; }
-            DrawRect(new Rect(x + 25f, y + 476f, 866f, 1f), Divider);
-            GUI.Label(new Rect(x + 25f, y + 451f, 860f, 22f),
-                selected.HasValue ? selected.Value.Name + "  ·  " +
-                    selected.Value.Reason : "请选择部署位置", smallStyle);
-
-            if (includeVehicles)
-            {
-                GUI.Label(new Rect(x + 25f, y + 486f, 115f, 26f), "兵种", labelStyle);
-                for (int i = 0; i < Classes.Length; i++)
-                {
-                    Rect role = new Rect(x + 85f + i * 98f, y + 484f, 94f, 32f);
-                    DrawRect(role, SelectedClass == Classes[i] ? SelectedCard : Card);
-                    if (GUI.Button(role, ClassNames[i])) SelectClass(Classes[i]);
-                }
-            }
-            else
-                GUI.Label(new Rect(x + 25f, y + 486f, 470f, 26f),
-                    "LAN 玩家由房主验证部署；当前使用突击兵", smallStyle);
-            Rect deploy = new Rect(x + 624f, y + 481f, 266f, 39f);
-            bool ready = waiting <= 0f && selected.HasValue && selected.Value.Available;
-            DrawRect(deploy, ready ? Accent : Divider);
-            GUI.Label(deploy, waiting > 0f ?
-                "复活准备  " + waiting.ToString("0.0") + " s" :
-                "部署 / DEPLOY", buttonStyle);
-            return ready && GUI.Button(deploy, GUIContent.none, GUIStyle.none) ?
-                selectedLocation : null;
         }
 
         private void DrawClassCard(Rect rect, int index)

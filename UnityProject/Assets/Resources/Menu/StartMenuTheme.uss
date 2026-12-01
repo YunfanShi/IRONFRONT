@@ -119,3 +119,6 @@
 .compact .crosshair-card .unity-slider { top: 33px; }
 .compact .settings-page .page-title { font-size: 22px; margin-bottom: 7px; }
 .compact .control-text { top: 23px; }
+
+.deployment-options { flex-direction: row; }
+.deployment-options > Button { flex-grow: 1; }

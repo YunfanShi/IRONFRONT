@@ -49,11 +49,18 @@ namespace Ironfront.UnityPrototype
                 Slide.TryStart(velocity.magnitude, velocity, controller.isGrounded,
                     wantsSprint && wasSprinting)) crouched = true;
             float speed = ResolveMovementSpeed(wantsSprint, aim);
-            if (!Slide.Active) return (transform.right * input.x + transform.forward * input.y) * speed;
+            if (!Slide.Active)
+            {
+                if (aiming && HeldEquipment == PrototypeHeldEquipment.Firearm) input.x *= ActiveKit.Attachments.Strafe;
+                Vector3 desired = (transform.right * input.x + transform.forward * input.y) * speed;
+                travelVelocity = ApproachTravel(travelVelocity, desired, dt);
+                return travelVelocity;
+            }
             // Mouse look is independent of travel; A/D gives only a small bend.
             if (!Slide.Recovering && Mathf.Abs(input.x) > .05f)
                 Slide.Direction = Quaternion.Euler(0f, input.x * 25f * dt, 0f) * Slide.Direction;
-            return Slide.Direction * Slide.Speed;
+            travelVelocity = Slide.Direction * Slide.Speed;
+            return travelVelocity;
         }
 
         private void ResolveSlideCollision(CollisionFlags flags, Vector3 before, Vector3 requested, float dt)

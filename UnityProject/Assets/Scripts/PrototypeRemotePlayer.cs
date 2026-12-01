@@ -3,12 +3,13 @@ using UnityEngine;
 namespace Ironfront.UnityPrototype
 {
     // The host owns position, damage, deaths and tickets. Guests submit only input.
-    public sealed class PrototypeRemotePlayer : MonoBehaviour
+    public sealed partial class PrototypeRemotePlayer : MonoBehaviour, IPrototypeInfantryBody
     {
+        Collider IPrototypeInfantryBody.FootCollider => Alive && IsConnected ? hitbox : null;
         private const float WalkSpeed = 4.2f;
         private const float ReviveDuration = 4f;
         private PrototypeRuntime runtime;
-        private readonly PrototypeInfantryKit kit =
+        private PrototypeInfantryKit kit =
             new PrototypeInfantryKit(PrototypeInfantryClass.Assault);
         private CapsuleCollider hitbox;
         private PrototypeSoldierVisual visual;
@@ -19,6 +20,7 @@ namespace Ironfront.UnityPrototype
         private float reviveStartedAt;
         private float lastRevivePulseAt;
         private PrototypeBot revivingMedic;
+        internal PrototypeInfantryLean Lean { get; private set; }
         private float pitch;
         private float lastInputAt;
         private bool fireHeld;
@@ -27,12 +29,16 @@ namespace Ironfront.UnityPrototype
         public bool IsCrouched { get; private set; }
         public bool IsProne { get; private set; }
         private float lastMoveSpeed;
+        private Vector3 travelVelocity;
+        internal bool VisualAim { get; private set; }
+        private bool remoteSprinting, queuedSprintShot;
+        private float shotReadyAt;
         public int Id { get; private set; }
         public PrototypeTeam Team { get; private set; }
         public bool IsConnected { get; private set; } = true;
         public float Health { get; private set; } = 100f;
-        public int Ammo => kit.Ammo;
-        public int Reserve => kit.Reserve;
+        public int Ammo => EquippedKit.Ammo;
+        public int Reserve => EquippedKit.Reserve;
         public bool Alive => Health > 0f;
         public float RespawnRemaining => Alive ? 0f : Mathf.Max(0f, respawnAt - Time.time);
         public bool IsDowned
@@ -52,6 +58,7 @@ namespace Ironfront.UnityPrototype
         public void Initialize(PrototypeRuntime game, int id, PrototypeTeam team)
         {
             runtime = game;
+            Lean = PrototypeInfantryLean.Create(transform);
             Id = id;
             Team = team;
             name = "Remote Player " + id;
@@ -69,13 +76,13 @@ namespace Ironfront.UnityPrototype
             if (IsConnected == connected) return;
             IsConnected = connected;
             // A held trigger must not keep firing after its owner loses the socket.
-            if (!connected) { fireHeld = false; Slide.Reset(); lastMoveSpeed = 0f; }
+            if (!connected) { queuedSprintShot = remoteSprinting = false; travelVelocity = Vector3.zero; LeaveSeat(); Lean.SetPose(0f, false); fireHeld = false; Slide.Reset(); lastMoveSpeed = 0f; }
         }
 
         // Called by the host after validating the connection's player ID. Never accepts
         // client position, health, hit target or claimed team as an authority source.
         public void ApplyInput(float forward, float side, float yaw, float aimPitch,
-            bool sprint, bool fire, float dt, bool slidePress = false, bool aim = false, bool crouch = false, bool prone = false)
+            bool sprint, bool fire, float dt, bool slidePress = false, bool aim = false, bool crouch = false, bool prone = false, int lean = 0)
         {
             if (runtime == null || runtime.IsNetworkReplica || !IsConnected ||
                 !runtime.MatchStarted ||
@@ -85,6 +92,7 @@ namespace Ironfront.UnityPrototype
             dt = Mathf.Clamp(dt, 0f, 0.1f);
             transform.rotation = Quaternion.Euler(0f, Mathf.Repeat(yaw, 360f), 0f);
             pitch = Mathf.Clamp(aimPitch, -86f, 86f);
+            if (Vehicle != null) { fireHeld=false; return; }
             fireHeld = fire;
             lastInputAt = Time.unscaledTime;
             Vector2 input = Vector2.ClampMagnitude(new Vector2(
@@ -92,7 +100,10 @@ namespace Ironfront.UnityPrototype
             bool finished = Slide.EndsAt > 0f && !Slide.Active;
             if (finished) { IsCrouched = !Slide.StandExit; Slide.Finish(); }
             else if (!Slide.Active) { IsCrouched = crouch; IsProne = prone; }
+            VisualAim = aim;
             bool canSprint = sprint && !fire && !aim && input.y > .1f && !IsCrouched && !IsProne;
+            if (remoteSprinting && (fire || aim)) { shotReadyAt = Time.time + PrototypePlayer.SprintReadySeconds; queuedSprintShot = fire; }
+            remoteSprinting = canSprint;
             Vector3 direction = (transform.right * input.x + transform.forward * input.y).normalized;
             if (slidePress && Slide.TryStart(lastMoveSpeed, direction, true, canSprint))
             { IsCrouched = true; IsProne = false; }
@@ -106,8 +117,9 @@ namespace Ironfront.UnityPrototype
             }
             float speed = Slide.Active ? Slide.Speed : IsProne ? .85f : IsCrouched ? 2f :
                 canSprint ? 6.6f : aim ? 2.73f : WalkSpeed;
-            Vector3 delta = Slide.Active ? Slide.Direction * speed * dt :
-                (transform.right * input.x + transform.forward * input.y) * speed * dt;
+            Vector3 desired = (transform.right * input.x + transform.forward * input.y) * speed;
+            travelVelocity = Slide.Active ? Slide.Direction * speed : PrototypePlayer.ApproachTravel(travelVelocity, desired, dt);
+            Vector3 delta = travelVelocity * dt;
             float height = IsProne ? .75f : Slide.Active ?
                 Mathf.Lerp(1.15f, Slide.StandExit ? 1.8f : 1.15f, Slide.Recovery) : IsCrouched ? 1.15f : 1.8f;
             hitbox.height = height; hitbox.center = Vector3.up * height * .5f;
@@ -117,18 +129,20 @@ namespace Ironfront.UnityPrototype
             if (!blocked && delta.sqrMagnitude > .000001f)
                 foreach (RaycastHit hit in Physics.CapsuleCastAll(transform.position + Vector3.up * .35f,
                     transform.position + Vector3.up * Mathf.Max(.35f, height - .34f), .32f,
-                    delta.normalized, delta.magnitude, ~(1 << 2), QueryTriggerInteraction.Ignore))
+                    delta.normalized, delta.magnitude, PrototypeVehicleContact.InfantryMovementMask, QueryTriggerInteraction.Ignore))
                     if (!hit.collider.transform.IsChildOf(transform)) { blocked = true; break; }
             if (!blocked)
                 transform.position = new Vector3(end.x, PrototypeLayout.HeightAt(end.x, end.y) + .3f, end.y);
             else if (Slide.Active) Slide.Recover(true);
+            Lean.Advance(canSprint || Slide.Active || IsProne ? 0 : lean, IsCrouched, dt);
+            if (blocked) travelVelocity = Vector3.zero;
             lastMoveSpeed = blocked || dt <= 0f ? 0f : delta.magnitude / dt;
         }
 
         private bool RemoteCanStand()
         {
             foreach (Collider collider in Physics.OverlapCapsule(transform.position + Vector3.up * .36f,
-                transform.position + Vector3.up * 1.44f, .31f, ~(1 << 2), QueryTriggerInteraction.Ignore))
+                transform.position + Vector3.up * 1.44f, .31f, PrototypeVehicleContact.InfantryMovementMask, QueryTriggerInteraction.Ignore))
                 if (!collider.transform.IsChildOf(transform)) return false;
             return true;
         }
@@ -136,7 +150,11 @@ namespace Ironfront.UnityPrototype
         public void ApplyNetworkSlide(PrototypeLanActor actor)
         {
             if (runtime == null || !runtime.IsNetworkReplica) return;
+            VisualAim = actor.aiming;
+            if (actor.rescueCalled && !rescueCalled) visual.SignalRescue();
+            rescueCalled = actor.rescueCalled;
             Slide.ReadSnapshot(actor); IsCrouched = actor.crouched; IsProne = actor.prone;
+            Lean.SetPose(Alive && IsConnected ? actor.lean : 0f, IsCrouched);
         }
 
         public PrototypeIncomingDamage LastIncomingDamage { get; private set; }
@@ -149,9 +167,13 @@ namespace Ironfront.UnityPrototype
             float previousHealth = Health;
             Health = Mathf.Max(0f, Health - amount);
             LastIncomingDamage = PrototypeIncomingDamage.Record(LastIncomingDamage, previousHealth - Health, sourcePosition);
+            visual.ReactToHit(previousHealth - Health);
             if (Alive) return;
+            LeaveSeat();
+            Lean.SetPose(0f, false);
             Slide.Reset();
             runtime.Scores?.ResolveDefeat(this, Team);
+            queuedSprintShot = remoteSprinting = false; travelVelocity = Vector3.zero;
             downedUntil = Time.time + 30f;
             ResetReviveTracking();
             rescueCalled = false;
@@ -167,10 +189,11 @@ namespace Ironfront.UnityPrototype
                 !IsFinite(yaw) || !IsFinite(health)) return;
             transform.position = position;
             transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (Alive && health < Health) visual.ReactToHit(Health - health);
             Health = alive ? Mathf.Clamp(health, 0.01f, 100f) : 0f;
             downedUntil = 0f;
             ResetReviveTracking();
-            SetVisible(alive || downed);
+            SetVisible((alive || downed) && Vehicle == null);
             visual.SetDowned(downed);
         }
 
@@ -184,7 +207,15 @@ namespace Ironfront.UnityPrototype
                 if (downedUntil > 0f && Time.time >= downedUntil) Eliminate();
                 return;
             }
-            if (IsConnected && fireHeld && Time.unscaledTime - lastInputAt <= 0.2f) Fire();
+            if (Vehicle != null)
+            {
+                if (!Vehicle.Alive || Vehicle.GetSeatOccupant(Seat) != this) LeaveSeat();
+                else { transform.position = Vehicle.GetSeatPosition(Seat); SetVisible(false); return; }
+            }
+            if (Lean.Amount != 0f && Time.unscaledTime - lastInputAt > .2f)
+                Lean.Advance(0, IsCrouched, Time.deltaTime);
+            if (IsConnected && (fireHeld || queuedSprintShot) && Time.unscaledTime - lastInputAt <= .2f && Time.time >= shotReadyAt)
+            { queuedSprintShot = false; Fire(); }
         }
 
         private bool HasValidMedic() => revivingMedic != null && revivingMedic.Alive &&
@@ -221,7 +252,7 @@ namespace Ironfront.UnityPrototype
 
         public void RequestRescue()
         {
-            if (IsConnected && IsDowned) rescueCalled = true;
+            if (IsConnected && IsDowned) { rescueCalled = true; visual.SignalRescue(); }
         }
 
         public void GiveUp(float dt)
@@ -272,18 +303,25 @@ namespace Ironfront.UnityPrototype
             rescueCalled = false;
             revivingMedic = null;
             runtime.Match.RecordDeath(Team);
-            respawnAt = Time.time + 4.5f;
+            respawnAt = Time.time + PrototypeDeployment.WaveSeconds;
             SetVisible(false);
         }
 
-        public bool TryDeploy(string locationId)
+        public bool TryDeploy(string locationId, PrototypeLoadout selection = null)
         {
             if (runtime == null || runtime.IsNetworkReplica || !IsConnected || Alive ||
                 downedUntil > 0f ||
                 !runtime.MatchStarted || runtime.Match.Winner.HasValue ||
-                Time.time < respawnAt ||
-                !PrototypeDeployment.TryResolve(runtime, Team, locationId, false,
-                    out Vector2 point, out _)) return false;
+                !PrototypeDeployment.TryResolve(runtime, Team, locationId, true,
+                    out Vector2 point, out var vehicle, RespawnRemaining, this)) return false;
+            if (vehicle != null)
+            {
+                if (!(vehicle is IPrototypeSeatedVehicle carrier) || !int.TryParse(locationId.Split('-')[2], out int seat) ||
+                    !carrier.TryReservePassenger(this, seat)) return false;
+                Vehicle = carrier; Seat = seat;
+            }
+            PrototypeDeployment.ConsumeRally(runtime, locationId, this);
+            ApplyKit(selection ?? Loadout);
             Respawn(point);
             return true;
         }
@@ -301,6 +339,9 @@ namespace Ironfront.UnityPrototype
             transform.rotation = Quaternion.Euler(0f,
                 Team == PrototypeTeam.Blue ? 48f : 228f, 0f);
             Health = 100f;
+            Lean.SetPose(0f, false);
+            visual.ResetBodyMotion();
+            VisualAim = queuedSprintShot = remoteSprinting = false; shotReadyAt=0f; travelVelocity=Vector3.zero;
             Slide.Reset(); IsCrouched = IsProne = false; lastMoveSpeed = 0f;
             runtime.Scores?.BeginLife(this);
             downedUntil = 0f;
@@ -322,13 +363,14 @@ namespace Ironfront.UnityPrototype
 
         private void Fire()
         {
-            if (!kit.TryFire(Time.time)) return;
-            PrototypeWeaponDefinition weapon = kit.Weapon;
-            Vector3 origin = transform.position + Vector3.up * 1.55f;
+            if (!EquippedKit.TryFire(Time.time)) return;
+            PrototypeWeaponDefinition weapon = EquippedKit.Weapon;
+            Vector3 origin = Lean.Amount != 0f ? Lean.transform.position - Vector3.up * .10f :
+                transform.position + Vector3.up * 1.55f;
             Vector3 direction = Quaternion.Euler(pitch, transform.eulerAngles.y, 0f) *
                 Vector3.forward;
             PrototypeBallisticProjectile.LaunchBullet(runtime, Team, transform,
-                origin, direction, weapon);
+                origin, direction, weapon, muzzleSocket: visual != null ? visual.FirearmMuzzle : null);
         }
 
         private static bool IsFinite(float value) =>

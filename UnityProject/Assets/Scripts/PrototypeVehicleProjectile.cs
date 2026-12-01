@@ -18,8 +18,7 @@ namespace Ironfront.UnityPrototype
         private Vector3 launchOrigin;
         private Vector3 damageOrigin;
         private float remaining, damage, gravity, radius, armor;
-        private LineRenderer trail;
-        private readonly List<Vector3> points = new List<Vector3>();
+        private PrototypeFlightTrail flight;
         private static int activeCount;
         public bool IsGuided => target != null;
         public Collider HitCollider { get; private set; }
@@ -46,12 +45,10 @@ namespace Ironfront.UnityPrototype
             projectile.damage = damage; projectile.gravity = gravity;
             projectile.radius = radius; projectile.armor = armor; projectile.target = guidedTarget;
             if (guidedTarget != null) PrototypeEquipmentVisual.BuildAntiAirMissile(shell.transform, game);
-            projectile.trail = shell.AddComponent<LineRenderer>();
-            projectile.trail.sharedMaterial = game.TracerMaterial(side);
-            projectile.trail.startWidth = guidedTarget == null ? .10f : .16f;
-            projectile.trail.endWidth = .035f; projectile.trail.numCapVertices = 2;
-            projectile.points.Add(origin); projectile.trail.positionCount = 1;
-            projectile.trail.SetPosition(0, origin); activeCount++;
+            projectile.flight = guidedTarget == null
+                ? game.Tracers.BeginFlight(shooter,FlightStreakStyle.Cannon,origin)
+                : PrototypeFlightTrail.Exhaust(shell,game.TracerMaterial(side),origin,.16f,.035f,16);
+            activeCount++;
             PrototypeCombatFeedback.Play(shooter, guidedTarget == null ?
                 PrototypeCombatSound.TankCannon : PrototypeCombatSound.RocketLaunch);
             PrototypeCombatFeedback.Muzzle(game, origin, direction, .7f);
@@ -66,7 +63,11 @@ namespace Ironfront.UnityPrototype
                 if (ReferenceEquals(missile.target, aircraft)) missile.target = null;
         }
 
-        private void OnDestroy() { activeCount = Mathf.Max(0, activeCount - 1); }
+        private void OnDestroy()
+        {
+            flight.StopStreak();
+            activeCount = Mathf.Max(0, activeCount - 1);
+        }
 
         private void Update()
         {
@@ -105,6 +106,7 @@ namespace Ironfront.UnityPrototype
             float allowed = Mathf.Min(delta.magnitude, remaining);
             Vector3 direction = delta.normalized;
             Collider closest = null; float nearest = allowed;
+            Vector3 hitNormal = Vector3.up;
             Physics.SyncTransforms();
             foreach (RaycastHit hit in Physics.RaycastAll(start, direction, allowed,
                 ~0, QueryTriggerInteraction.Ignore))
@@ -115,20 +117,24 @@ namespace Ironfront.UnityPrototype
                 if (hit.collider.GetComponentInParent<PrototypePulseVisual>() != null ||
                     hit.collider.GetComponentInParent<PrototypeVehicleCountermeasure>() != null) continue;
                 if (hit.distance > nearest) continue;
-                nearest = hit.distance; closest = hit.collider;
+                nearest = hit.distance; closest = hit.collider; hitNormal = hit.normal;
             }
             transform.position = start + direction * nearest;
             if (closest != null)
             {
+                flight.StopStreak();
                 HitCollider = closest;
+                if (closest == runtime.TerrainCollider)
+                    runtime.GroundImpacts.Show(transform.position, hitNormal, direction, radius > 0 ? 1.8f : 1.18f);
+                else if (radius <= 0f) runtime.GroundImpacts.ShowContact(runtime, closest, transform.position, hitNormal, direction, 1.18f);
                 Explode(transform.position, closest); enabled = false;
                 Destroy(gameObject, .12f); return;
             }
             remaining -= allowed; velocity += Vector3.down * (gravity * dt);
-            points.Add(transform.position); if (points.Count > 16) points.RemoveAt(0);
-            trail.positionCount = points.Count; trail.SetPositions(points.ToArray());
+            flight.Move(transform.position);
             if (remaining <= .001f)
             {
+                flight.StopStreak();
                 if (radius > 0f) Explode(transform.position, null);
                 enabled = false; Destroy(gameObject, .12f);
             }
@@ -137,7 +143,7 @@ namespace Ironfront.UnityPrototype
         private void Explode(Vector3 center, Collider direct)
         {
             damageOrigin = radius > 0f ? center : launchOrigin;
-            PrototypeCombatFeedback.Explosion(runtime, center, Mathf.Max(.5f, radius),
+            if (radius > 0f) PrototypeCombatFeedback.Explosion(runtime, center, radius,
                 PrototypeCombatSound.TankExplosion);
             var damaged = new HashSet<Object>();
             if (direct != null) Apply(direct, damage, damaged, center);

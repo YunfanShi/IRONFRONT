@@ -80,6 +80,7 @@ namespace Ironfront.UnityPrototype
             {
                 Directory.CreateDirectory(Path.Combine(output,action));
                 actor.transform.SetPositionAndRotation(stage-Vector3.up*feetOffset,Quaternion.identity);
+                visual.ResetBodyMotion();
                 Set(visual,"gait",0f);Set(visual,"runWeight",action.StartsWith("run")?1f:0f);Set(visual,"motion",0f);Set(visual,"strideDirection",Vector2.up);
                 typeof(PrototypeSoldierVisual).GetField("legYaw",Hidden)?.SetValue(visual,0f);
                 float crouch=action.StartsWith("crouch")?1:0,prone=action.StartsWith("crawl")||action=="prone-aim"?1:0;
@@ -115,7 +116,7 @@ namespace Ironfront.UnityPrototype
                     var model=((GameObject)Get(visual,"model")).transform;
                     var points=BakedPoints(visual.ArtRig);float min=points.Min(p=>p.y)-stage.y,max=points.Max(p=>p.y)-stage.y;
                     minGround=Mathf.Min(minGround,min);
-                    float grip=Vector3.Distance(((Transform)Get(visual,"rightHand")).position,visual.HeldWeapon.transform.TransformPoint(new Vector3(0,-.18f,-.18f)));maxGrip=Mathf.Max(maxGrip,grip);
+                    float grip=Vector3.Distance(((Transform)Get(visual,"rightHand")).position,visual.HeldWeapon.GetComponent<PrototypeWeaponArtRig>().RightGrip.position);maxGrip=Mathf.Max(maxGrip,grip);
                     float run=(float)Get(visual,"runWeight");float duty=Mathf.Lerp(Mathf.Lerp(.60f,.24f,run),.56f,crouch);if(prone>.98f)duty=.40f;
                     float[] slides=new float[2];
                     for(int side=0;side<2;side++)

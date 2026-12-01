@@ -63,7 +63,8 @@ namespace Ironfront.UnityPrototype.Editor
                     if (player.IsFirstPerson != firstPerson) player.TogglePerspective();
                     player.RefreshHeldPresentation();
                     Check(player.HeldEquipmentVisual != null && player.HeldEquipmentVisual.activeInHierarchy &&
-                        player.HeldEquipmentVisual.transform.Find("Infrared seeker electronics") != null,
+                        player.HeldEquipmentVisual.GetComponent<PrototypeEquipmentArt>()?.AssetKey == "AntiAirLauncher" &&
+                        player.HeldEquipmentVisual.GetComponent<PrototypeLauncherArt>()?.Muzzle != null,
                         "distinct infrared launcher is held in both views");
                 }
                 Aim(player, enemy);
@@ -74,8 +75,10 @@ namespace Ironfront.UnityPrototype.Editor
                 player.UpdateAntiAirLock(true, .1f);
                 Check(player.AntiAirLocked && enemy.BeingLocked, "five continuous aimed seconds lock the aircraft");
                 int before = player.AntiAirMissileCount;
-                Check(player.TryUseHeldEquipment() && player.AntiAirMissileCount == before - 1,
-                    "one left click launches one guided missile and consumes one AA round");
+                Check(player.TryUseHeldEquipment() && player.AntiAirMissileCount == before,
+                    "one left click starts launch animation without spending early");
+                player.TickTacticalAction(.46f);
+                Check(player.AntiAirMissileCount == before - 1, "launch node consumes one AA round");
                 Check(!player.TryUseHeldEquipment() && player.AntiAirMissileCount == before - 1,
                     "cooldown rejects duplicate launch without consuming ammunition");
                 PrototypeVehicleProjectile missile = LatestPlayerMissile(player, originalMissiles);
@@ -144,8 +147,9 @@ namespace Ironfront.UnityPrototype.Editor
                     !player.TryEquipAntiAirLauncher(), "requisition overlay clears and gates equipment/lock");
                 game.SetSupportMenu(false); player.TryEquipAntiAirLauncher();
                 Lock(player, enemy);
-                Check(player.TryUseHeldEquipment() && player.AntiAirMissileCount == 0 &&
-                    player.HeldEquipment == PrototypeHeldEquipment.Firearm, "last missile consumes once and stows empty launcher");
+                Check(player.TryUseHeldEquipment(), "last missile starts launch");
+                player.TickTacticalAction(1.21f);
+                Check(player.AntiAirMissileCount == 0 && player.HeldEquipment == PrototypeHeldEquipment.Firearm, "last missile consumes once and stows empty launcher");
                 missile = LatestPlayerMissile(player, originalMissiles);
                 Check(missile != null && missile.IsGuided, "second missile starts guided");
                 player.ResupplyExplosives(); player.TryEquipAntiAirLauncher(); Lock(player, enemy);

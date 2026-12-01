@@ -28,7 +28,7 @@ namespace Ironfront.UnityPrototype
         private int nextSequence;
         private float lastInputSendAt = -1f;
         private float lastSnapshotSendAt = -1f;
-        private float lastDeploySendAt = -1f;
+        private readonly System.Collections.Generic.Dictionary<string,float> lastOrderSent = new System.Collections.Generic.Dictionary<string,float>();
         private float lastDownedSendAt = -1f;
 
         public bool IsConnected { get; private set; }
@@ -183,7 +183,7 @@ namespace Ironfront.UnityPrototype
                                     peer.input = new PrototypeLanInput {
                                         seq = peer.seq, forward = peer.forward, side = peer.side,
                                         yaw = peer.yaw, pitch = peer.pitch, sprint = peer.sprint,
-                                        slide = peer.slide, aim = peer.aim, crouch = peer.crouch, prone = peer.prone,
+                                        lean = peer.lean, slide = peer.slide, aim = peer.aim, crouch = peer.crouch, prone = peer.prone,
                                         fire = peer.fire, callRescue = peer.callRescue,
                                         giveUp = peer.giveUp
                                     };
@@ -258,14 +258,19 @@ namespace Ironfront.UnityPrototype
             SendJson(JsonUtility.ToJson(input));
         }
 
-        public void SendDeploy(string location)
+        public bool SendDeploy(string location, int squad = 0, Vector2 mark = default, PrototypeLoadout kit = null)
         {
             if (!IsConnected || IsHost || Phase != "battle" ||
-                string.IsNullOrEmpty(location)) return;
+                string.IsNullOrEmpty(location)) return false;
             float now = Time.realtimeSinceStartup;
-            if (lastDeploySendAt >= 0f && now - lastDeploySendAt < 0.2f) return;
-            lastDeploySendAt = now;
-            SendJson(JsonUtility.ToJson(new Deploy { location = location }));
+            string group = location switch {
+                "SQUAD" => "squad", "MARK" or "CLEAR" => "mark", "PRIMARY" or "SECONDARY" => "weapon",
+                "THROW" => "throw", "GADGET" => "gadget", "EXIT" => "exit", "WITHDRAW" => "withdraw", _ => "spawn"
+            };
+            if (lastOrderSent.TryGetValue(group,out float last) && now-last < .2f) return false;
+            lastOrderSent[group]=now;
+            SendJson(JsonUtility.ToJson(new Deploy { location = location, squad = squad, x = mark.x, z = mark.y, kit = kit }));
+            return true;
         }
 
         public void SendDownedAction(string action)
@@ -321,7 +326,7 @@ namespace Ironfront.UnityPrototype
             LastSnapshot = null;
             nextSequence = 0;
             lastInputSendAt = -1f;
-            lastDeploySendAt = -1f;
+            lastOrderSent.Clear();
             lastDownedSendAt = -1f;
             lastSnapshotSendAt = -1f;
         }
@@ -560,7 +565,7 @@ namespace Ironfront.UnityPrototype
         { public string error; public string message; public string code; }
         [Serializable] private sealed class Ready { public string type = "ready"; public bool ready; }
         [Serializable] private sealed class Deploy
-        { public string type = "deploy"; public string location; }
+        { public string type = "deploy"; public string location; public int squad; public float x, z; public PrototypeLoadout kit; }
         [Serializable] private sealed class Downed
         { public string type = "downed"; public string action; }
         [Serializable] private sealed class Team
@@ -610,7 +615,9 @@ namespace Ironfront.UnityPrototype
         public float yaw;
         public float pitch;
         public bool sprint;
-        public bool slide, aim, crouch, prone;
+        public bool slide, aim, crouch, prone, brake;
+        public int climb;
+        public int lean;
         public bool fire;
         public bool callRescue;
         public bool giveUp;
@@ -628,7 +635,9 @@ namespace Ironfront.UnityPrototype
         public float yaw;
         public float pitch;
         public bool sprint;
-        public bool slide, aim, crouch, prone;
+        public bool slide, aim, crouch, prone, brake;
+        public int climb;
+        public int lean;
         public bool fire;
         public bool callRescue;
         public bool giveUp;
@@ -637,6 +646,7 @@ namespace Ironfront.UnityPrototype
     [Serializable]
     public sealed class PrototypeLanPeerDeploy
     {
+        public int squad; public float x, z; public PrototypeLoadout kit;
         public string type;
         public int id;
         public string location;
@@ -648,6 +658,15 @@ namespace Ironfront.UnityPrototype
         public string type;
         public int id;
         public string action;
+    }
+
+    [Serializable]
+    public struct PrototypeLanGroundHit
+    {
+        public int seq, finish;
+        public UnityEngine.Vector3 point;
+        public UnityEngine.Quaternion turn;
+        public float size, seed, age;
     }
 
     [Serializable]
@@ -663,6 +682,7 @@ namespace Ironfront.UnityPrototype
         public float redTickets;
         // Optional authoritative view data. Older unity-3 snapshots omit it.
         public PrototypeScoreboardSnapshot scoreboard;
+        public PrototypeLanGroundHit[] groundHits;
     }
 
     [Serializable]
@@ -692,6 +712,12 @@ namespace Ironfront.UnityPrototype
     [Serializable]
     public sealed class PrototypeLanActor
     {
+        public bool operations, beacon, marked, riding, secondary;
+        public int throwsLeft;
+        public float bx, bz, mx, mz, elapsed;
+        public int squad, refused, vehicleIndex, seat;
+        public PrototypeLoadout kit;
+        public string deployChoices;
         public int id;
         public float x;
         public float y;
@@ -708,13 +734,16 @@ namespace Ironfront.UnityPrototype
         public bool revivePaused;
         public float reviveProgress;
         public PrototypeIncomingDamage incomingDamage;
+        public bool aiming;
         public bool sliding, slideForcedExit, slideStandExit, crouched, prone;
+        public float lean;
         public float slideTime, slideRecovery, slidePoseTime, slideYaw;
     }
 
     [Serializable]
     public sealed class PrototypeLanPoint
     {
+        public bool contested;
         public string id;
         public float control;
         public string owner;

@@ -189,7 +189,7 @@ namespace Ironfront.UnityPrototype
             CheckWinner();
         }
 
-        public void SetNetworkPoint(string id, float control, int owner)
+        public void SetNetworkPoint(string id, float control, int owner, bool contested = false)
         {
             if (string.IsNullOrEmpty(id) || float.IsNaN(control) ||
                 float.IsInfinity(control)) return;
@@ -199,7 +199,7 @@ namespace Ironfront.UnityPrototype
                 point.Control = Mathf.Clamp(control, -100f, 100f);
                 point.Owner = owner == 0 ? PrototypeTeam.Blue :
                     owner == 1 ? PrototypeTeam.Red : (PrototypeTeam?)null;
-                point.Contested = false;
+                point.Contested = contested;
                 point.BlueCount = 0;
                 point.RedCount = 0;
                 return;

@@ -104,23 +104,28 @@ async function run() {
     const standing={actorId:`player:${captain.welcome.id}`,displayName:'Commander',team:0,stableOrder:captain.welcome.id,
         kills:2,assists:1,vehicleAssists:1,vehiclesDestroyed:1,totalEarned:550,alive:true,isHuman:true,connected:true};
     const scoreboard={version:1,rows:[standing]};
-    const slideState={sliding:true,slideTime:.4,slideForcedExit:false,slideStandExit:false,slideRecovery:0,slidePoseTime:0,slideYaw:20,crouched:false,prone:false};
+    const slideState={lean:-.75,sliding:true,slideTime:.4,slideForcedExit:false,slideStandExit:false,slideRecovery:0,slidePoseTime:0,slideYaw:20,crouched:false,prone:false};
     const incomingDamage={sequence:4,amount:18,hasSource:true,x:25,y:2,z:-10,age:0.04};
     const snapshot={type:'snapshot',tick:1,players:[{id:captain.welcome.id,x:1,y:2,z:3,yaw:90,hp:100,alive:true,incomingDamage,...slideState}],bots:[{id:1,x:0}],vehicles:[{id:1,x:0}],points:[{id:1,owner:'blue'}],blueTickets:299,redTickets:300,id:guest.welcome.id,host:false};
-    captain.ws.send(JSON.stringify({...snapshot,scoreboard:{version:1,rows:[{...standing,host:true}]}}));
+    const groundHit={seq:3,finish:1,size:1,age:.08,seed:.4,point:{x:4,y:.12,z:8},turn:{x:0,y:0,z:0,w:1}};
+    const wallHit={...groundHit,seq:4,finish:8,point:{x:2,y:4,z:8}};
+    captain.ws.send(JSON.stringify({...snapshot,groundHits:[groundHit,wallHit,{...wallHit,finish:11},{...groundHit,size:500}],
+        scoreboard:{version:1,rows:[{...standing,host:true}]}}));
     const replicated=await awaitEvent(guest,e=>e.type==='snapshot'&&e.tick===1);
     assert.equal(replicated.players[0].id,captain.welcome.id);
     assert.equal(replicated.id,undefined);
     assert.equal(replicated.host,undefined);
     for(const [key,value] of Object.entries(slideState))assert.equal(replicated.players[0][key],value,"host slide state roundtrip: "+key);
     assert.deepEqual(replicated.scoreboard,scoreboard);
+    assert.deepEqual(replicated.groundHits,[groundHit,wallHit]);
     assert.deepEqual(replicated.players[0].incomingDamage,incomingDamage,
         "host-confirmed incoming damage source is relayed intact to the guest");
     await denied({...snapshot,tick:100,scoreboard:{version:1,rows:[{...standing,totalEarned:2147483647}]},host:true});
-    guest.ws.send(JSON.stringify({type:'input',id:captain.welcome.id,host:true,seq:1,forward:9,side:-8,yaw:9999,pitch:999,sprint:true,fire:true,slide:true,aim:true,crouch:true,prone:"true",callRescue:true,giveUp:true}));
+    guest.ws.send(JSON.stringify({type:'input',id:captain.welcome.id,host:true,seq:1,forward:9,side:-8,yaw:9999,pitch:999,sprint:true,fire:true,lean:-1,slide:true,aim:true,crouch:true,prone:"true",callRescue:true,giveUp:true}));
     const input=await awaitEvent(captain,e=>e.type==='peerInput'&&e.input.seq===1);
     assert.deepEqual({id:input.id,forward:input.input.forward,side:input.input.side,yaw:input.input.yaw,pitch:input.input.pitch,sprint:input.input.sprint,fire:input.input.fire},
         {id:guest.welcome.id,forward:1,side:-1,yaw:3600,pitch:89,sprint:true,fire:true});
+    assert.equal(input.input.lean,-1,"lean side reaches host");
     assert.deepEqual([input.input.slide,input.input.aim,input.input.crouch,input.input.prone],[true,true,true,false],"slide and stance intents are strict booleans");
     assert.equal(input.input.callRescue,true);
     assert.equal(input.input.giveUp,true);
@@ -146,6 +151,16 @@ async function run() {
     await wait(60);
     assert.equal(captain.events.filter(e=>e.type==='peerDeploy').length,1,
         'deployment requests are rate limited');
+    await wait(210);
+    guest.ws.send(JSON.stringify({type:'deploy',id:captain.welcome.id,location:'VEHICLE-3-1',
+        kit:{role:2,primary:1,secondary:100,throwable:1,carbine:{optic:250,grip:1,magazine:2}}}));
+    const selectedSeat=await awaitEvent(captain,e=>e.type==='peerDeploy' && e.location==='VEHICLE-3-1');
+    assert.equal(selectedSeat.id,guest.welcome.id);
+    assert.deepEqual(selectedSeat.kit,{role:2,primary:1,secondary:6,throwable:1,carbine:{optic:0,grip:1,magazine:2}});
+    await wait(210);
+    guest.ws.send(JSON.stringify({type:'deploy',location:'MARK',x:12,z:14}));
+    const marker=await awaitEvent(captain,e=>e.type==='peerDeploy' && e.location==='MARK');
+    assert.deepEqual([marker.id,marker.x,marker.z],[guest.welcome.id,12,14]);
     guest.ws.send(JSON.stringify({type:'peerDowned',id:captain.welcome.id,action:'giveUp'}));
     guest.ws.send(JSON.stringify({type:'downed',id:captain.welcome.id,action:'invalid'}));
     await wait(60);

@@ -183,7 +183,7 @@ namespace Ironfront.UnityPrototype
                 new Vector3(0f, 1.19f, -.74f),
                 new Vector3(.96f, .045f, .29f), trim);
 
-            HullCollider = gameObject.AddComponent<BoxCollider>();
+            HullCollider = PrototypeVehicleContact.CreateHull(gameObject);
             HullCollider.center = new Vector3(0f, 1.15f, 0f);
             HullCollider.size = new Vector3(5.50f, 2.30f, 7.55f);
             TryAttachAuthoredArt(team);

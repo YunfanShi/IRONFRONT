@@ -32,6 +32,15 @@ namespace Ironfront.UnityPrototype.Editor
                 oldSlideEnd = player.Slide.EndsAt;
                 captured = true;
                 Set(player, "crouched", false); Set(player, "prone", false); Set(player, "sprinting", false); player.Slide.EndsAt = 0f;
+                var controller = player.GetComponent<CharacterController>();
+                var body = player.GetComponent<PrototypeSoldierVisual>();
+                void TestStep(Vector3 displacement)
+                {
+                    Vector3 before = player.transform.position;
+                    controller.Move(displacement);
+                    Invoke(body, "AdvanceLocomotion", player.transform.position - before, .05f);
+                    audio.Tick(.05f);
+                }
                 audio = player.GetComponent<PrototypePlayerAudio>(); Check(audio != null, "production player audio is attached");
                 audio.Reset();
                 foreach (string name in new[] { "StepWalk", "StepRun", "StepCrouch", "StepProne", "Crouch", "Stand", "Prone",
@@ -48,22 +57,22 @@ namespace Ironfront.UnityPrototype.Editor
                 }
                 Check(audio.ActionSource.spatialBlend == 0f && audio.HudSource.spatialBlend == 0f,
                     "independent local action/HUD sources are two dimensional");
-                Move(player, new Vector2(-130f, -280f), 0f); var controller = player.GetComponent<CharacterController>();
+                Move(player, new Vector2(-130f, -280f), 0f);
                 controller.Move(Vector3.down * 2f); audio.ResetBaseline();
                 Check(controller.isGrounded, "real character controller rests on terrain");
-                for (int i = 0; i < 30; i++) { controller.Move(new Vector3(.35f, -.15f, 0f)); audio.Tick(.05f); }
+                for (int i = 0; i < 30; i++) { TestStep(new Vector3(.35f, -.15f, 0f)); }
                 Check(audio.FootstepCount > 0 && audio.LastActionCue == "StepWalk", "actual grounded displacement emits walking cues");
                 Set(player, "sprinting", true); audio.Reset();
-                for (int i = 0; i < 30; i++) { controller.Move(new Vector3(.55f, -.15f, 0f)); audio.Tick(.05f); }
+                for (int i = 0; i < 30; i++) { TestStep(new Vector3(.55f, -.15f, 0f)); }
                 Check(audio.FootstepCount > 0 && audio.LastActionCue == "StepRun", "actual fast grounded displacement uses running cue");
                 Set(player, "sprinting", false); audio.Reset();
                 Set(player, "crouched", true); audio.Tick(.05f); Check(audio.LastActionCue == "Crouch", "crouch transition emits once");
                 int count = audio.ActionCueCount; audio.Tick(.05f); Check(audio.ActionCueCount == count, "held stance is silent");
-                for (int i = 0; i < 20; i++) { controller.Move(new Vector3(.15f, -.15f, 0f)); audio.Tick(.05f); }
+                for (int i = 0; i < 20; i++) { TestStep(new Vector3(.15f, -.15f, 0f)); }
                 Check(audio.LastActionCue == "StepCrouch", "actual crouched movement selects the quieter step texture");
                 Set(player, "crouched", false); audio.Tick(.05f); Check(audio.LastActionCue == "Stand", "stand transition has distinct cue");
                 Set(player, "prone", true); audio.Tick(.05f); Check(audio.LastActionCue == "Prone", "prone transition has cloth cue");
-                for (int i = 0; i < 20; i++) { controller.Move(new Vector3(.12f, -.15f, 0f)); audio.Tick(.05f); }
+                for (int i = 0; i < 20; i++) { TestStep(new Vector3(.12f, -.15f, 0f)); }
                 Check(audio.LastActionCue == "StepProne", "actual prone movement selects cloth movement texture");
                 Set(player, "prone", false); audio.Tick(.05f); Check(audio.LastActionCue == "Rise", "prone rise has distinct cue");
                 Set(player, "crouched", true); count = audio.ActionCueCount; audio.Tick(.8f);
@@ -74,11 +83,11 @@ namespace Ironfront.UnityPrototype.Editor
                 Move(player, new Vector2(-130f, -280f), 0f); controller.Move(Vector3.down * 2f); audio.Reset();
                 wall = GameObject.CreatePrimitive(PrimitiveType.Cube); wall.transform.position = player.transform.position + Vector3.right + Vector3.up;
                 wall.transform.localScale = new Vector3(.4f, 3f, 6f); Physics.SyncTransforms();
-                for (int i = 0; i < 60; i++) { controller.Move(new Vector3(.2f, -.15f, 0f)); audio.Tick(.05f); }
+                for (int i = 0; i < 60; i++) { TestStep(new Vector3(.2f, -.15f, 0f)); }
                 Check(audio.FootstepCount == 0, "holding movement into a real wall emits no footstep burst");
                 UnityEngine.Object.DestroyImmediate(wall); wall = null;
                 controller.enabled = false; player.transform.position += Vector3.up * 10f; controller.enabled = true;
-                controller.Move(new Vector3(.3f, 0f, 0f)); audio.Tick(.05f);
+                TestStep(new Vector3(.3f, 0f, 0f));
                 Check(!controller.isGrounded && audio.FootstepCount == 0, "airborne motion has no footsteps");
                 Move(player, new Vector2(-180f, -280f), 0f); controller.Move(Vector3.down * 2f); audio.Tick(.05f);
                 Check(audio.FootstepCount == 0, "teleport does not create a step");

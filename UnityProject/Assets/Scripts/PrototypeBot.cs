@@ -5,8 +5,9 @@ namespace Ironfront.UnityPrototype
 {
     public enum PrototypeTacticalState { Advance, Hold, Engage, Search, SeekCover, InCover, Down, Revive }
 
-    public sealed class PrototypeBot : MonoBehaviour
+    public sealed class PrototypeBot : MonoBehaviour, IPrototypeInfantryBody
     {
+        Collider IPrototypeInfantryBody.FootCollider => Alive && !IsPassenger ? bodyCollider : null;
         private const float SightHalfAngle = 70f;
         private const float FireHalfAngle = 12f;
         private const float CombatTurnRate = 210f;
@@ -191,8 +192,8 @@ namespace Ironfront.UnityPrototype
                 nextShot = Time.time + Mathf.Max(kit.Weapon.FireInterval,
                     Random.Range(0.38f, 0.62f));
                 Vector3 origin = transform.position + Vector3.up * 0.55f;
-                Vector3 aim = player != null ? player.transform.position + Vector3.up * 1.1f :
-                    remote != null ? remote.transform.position + Vector3.up * 1.1f :
+                Vector3 aim = player != null ? player.Lean.TargetPoint :
+                    remote != null ? remote.Lean.TargetPoint :
                     bot.transform.position;
                 float flight = Vector3.Distance(origin, aim) / kit.Weapon.MuzzleVelocity;
                 aim.y -= Physics.gravity.y * 0.5f * flight * flight;
@@ -204,7 +205,7 @@ namespace Ironfront.UnityPrototype
                     aim += sideways * (Random.value < .5f ? -8f : 8f);
                 }
                 PrototypeBallisticProjectile.LaunchBullet(runtime, Team, transform,
-                    origin, aim - origin, kit.Weapon, .29f);
+                    origin, aim - origin, kit.Weapon, .29f, visual != null ? visual.FirearmMuzzle : null);
             }
 
             // A spent launcher is no reason to run into a nearby enemy hull.
@@ -373,7 +374,8 @@ namespace Ironfront.UnityPrototype
             if (runtime.Player != null && runtime.Player.Team != Team && runtime.Player.Alive &&
                 runtime.Player.CurrentVehicle == null)
             {
-                Vector2 point = runtime.Player.MapPosition;
+                Vector3 aim = runtime.Player.Lean.TargetPoint;
+                Vector2 point = new Vector2(aim.x, aim.z);
                 float distance = Vector2.Distance(position, point);
                 if (distance < bestDistance && CanSeePosition(point))
                 {
@@ -385,7 +387,8 @@ namespace Ironfront.UnityPrototype
             foreach (PrototypeRemotePlayer candidate in runtime.RemotePlayers)
             {
                 if (candidate == null || !candidate.Alive || candidate.Team == Team) continue;
-                Vector2 point = candidate.MapPosition;
+                Vector3 aim = candidate.Lean.TargetPoint;
+                Vector2 point = new Vector2(aim.x, aim.z);
                 float distance = Vector2.Distance(position, point);
                 if (distance >= bestDistance || !CanSeePosition(point)) continue;
                 bestDistance = distance;
@@ -569,7 +572,7 @@ namespace Ironfront.UnityPrototype
             // launcher is tilted, and both hands follow that same equipment.
             for (int step = 0; step < 2; step++)
             {
-                Vector3 origin = heldLauncher.transform.TransformPoint(new Vector3(0f, 0f, .76f));
+                Vector3 origin = LauncherMuzzlePosition();
                 Vector3 delta = RocketAimPoint(target, origin) - origin;
                 LauncherAimPitch = -Mathf.Clamp(Mathf.Atan2(delta.y,
                     Mathf.Max(.01f, new Vector2(delta.x, delta.z).magnitude)) * Mathf.Rad2Deg,
@@ -588,6 +591,13 @@ namespace Ironfront.UnityPrototype
             if (visual.HeldWeapon != null) visual.HeldWeapon.SetActive(true);
         }
 
+        private Vector3 LauncherMuzzlePosition()
+        {
+            var art = heldLauncher.GetComponent<PrototypeLauncherArt>();
+            return art != null ? art.Muzzle.position :
+                heldLauncher.transform.TransformPoint(new Vector3(0f, 0f, .76f));
+        }
+
         private bool TryFireVehicleRocket(IPrototypeVehicle target)
         {
             if (runtime == null || runtime.IsNetworkReplica || !runtime.MatchStarted ||
@@ -595,7 +605,7 @@ namespace Ironfront.UnityPrototype
                 runtime.PauseOpen && !runtime.IsNetworkSession || !IsUsingLauncher ||
                 Time.time < RocketReadyAt || !CanAttackVehicle(target)) return false;
             AlignLauncher(target);
-            Vector3 origin = heldLauncher.transform.TransformPoint(new Vector3(0f, 0f, .76f));
+            Vector3 origin = LauncherMuzzlePosition();
             Vector3 direction = heldLauncher.transform.forward;
             Vector3 point = RocketAimPoint(target, origin);
             Collider hull = VehicleHull(target);
@@ -883,6 +893,9 @@ namespace Ironfront.UnityPrototype
             lastRouteFailureAt = Time.time;
             commander.ReportRouteFailure(squad, Time.time);
         }
+
+        void IPrototypeInfantryBody.TakeDamageFrom(float amount, Vector3? source) =>
+            TakeDamage(amount, source.HasValue ? new Vector2(source.Value.x, source.Value.z) : (Vector2?)null);
 
         public void TakeDamage(float amount, Vector2? sourcePosition = null)
         {

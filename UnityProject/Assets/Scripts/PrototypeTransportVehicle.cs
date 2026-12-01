@@ -43,6 +43,8 @@ namespace Ironfront.UnityPrototype
         public string VehicleName => "U8 ROVER";
         public Transform VehicleTransform => transform;
         public bool DriverCanFire => false;
+        private readonly PrototypeVehicleContact infantryContact = new PrototypeVehicleContact();
+        public BoxCollider Hull => hullCollider;
         public PrototypeTeam Team { get; private set; }
         public bool Alive => Health > 0f;
         public bool IsActiveThreat => aiControlled || occupant != null || PassengerCount > 0;
@@ -154,6 +156,21 @@ namespace Ironfront.UnityPrototype
 
         // A human in any seat suspends autonomous driving and fire. Rear AI
         // passengers retain their own occupied slots and can disembark normally.
+        public bool TryReservePassenger(PrototypeRemotePlayer peer, int seat) =>
+            peer != null && peer.Team == Team && !runtime.IsNetworkReplica && seats.TryReserve(seat, peer);
+
+        public void ApplyRemoteControls(PrototypeRemotePlayer peer, PrototypeLanInput input, float dt)
+        {
+            if (!seats.Controls(peer)) return;
+            Vector3 direction = Quaternion.Euler(input.pitch,input.yaw,0f)*Vector3.forward;
+            Vector3 target = GetSeatCameraPosition(peer.Seat) + direction*GunRange;
+            if (peer.Seat==0) Drive(input.forward,input.side,dt);
+            if (!seats.SeatArmed(peer.Seat)) return;
+            AimGunAt(target,dt);
+            if (input.fire) FirePlayerGunForSeat(true);
+        }
+        public void ReleasePassenger(PrototypeRemotePlayer peer) => seats.Release(peer);
+
         public bool TrySetPlayerSeat(PrototypePlayer player, int seat)
         {
             int previousSeat = PlayerSeat;
@@ -266,6 +283,7 @@ namespace Ironfront.UnityPrototype
                 runtime.Match.Winner.HasValue) return;
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             UnloadPassengers(false);
+            if (seats.HasRemoteDriver && Occupant == null) return;
             if (occupant != null)
             {
                 if (!occupant.Alive)
@@ -283,14 +301,14 @@ namespace Ironfront.UnityPrototype
                     Input.GetAxisRaw("Horizontal"), Input.GetMouseButton(0), dt);
             }
             else if (aiControlled || PassengerCount > 0) UpdateAi(dt);
-            else Speed = Mathf.MoveTowards(Speed, 0f, Acceleration * 1.5f * dt);
+            else if (!seats.HasRemoteDriver) Speed = Mathf.MoveTowards(Speed, 0f, Acceleration * 1.5f * dt);
         }
 
         private void ApplyPlayerInput(float throttle, float steering, bool fire, float dt)
         {
             if (runtime.ScoreboardOpen) return;
             if (SeatCanDrive) Drive(throttle, steering, dt);
-            else Speed = Mathf.MoveTowards(Speed, 0f, Acceleration * 1.5f * dt);
+            else if (!seats.HasRemoteDriver) Speed = Mathf.MoveTowards(Speed, 0f, Acceleration * 1.5f * dt);
             if (!SeatCanFire) return;
             if (occupant.ViewCamera != null)
                 AimGunAt(PrototypeVehicleAim.CameraTarget(
@@ -300,6 +318,7 @@ namespace Ironfront.UnityPrototype
 
         private void Drive(float throttle, float steering, float dt)
         {
+            Quaternion startRotation = transform.rotation;
             wheelSteering = Mathf.MoveTowards(wheelSteering, Mathf.Clamp(steering, -1f, 1f), dt * 4f);
             float desired = Mathf.Clamp(throttle, -1f, 1f) *
                 (throttle < 0f ? MaxReverse : MaxForward);
@@ -316,8 +335,11 @@ namespace Ironfront.UnityPrototype
             Vector2 end = start + new Vector2(delta.x, delta.z);
             if (!ClearSegment(start, end) ||
                 PrototypeVehicleSpace.BlockedByAnother(runtime, this, end, Clearance))
-            { Speed = 0f; return; }
-            transform.position = GroundPosition(end);
+            {
+                Speed = 0f;
+                return;
+            }
+            infantryContact.Advance(runtime, this, startRotation, GroundPosition(end), dt);
         }
 
         private static bool ClearSegment(Vector2 from, Vector2 to) =>
@@ -327,10 +349,11 @@ namespace Ironfront.UnityPrototype
         private static Vector3 GroundPosition(Vector2 point) =>
             new Vector3(point.x, PrototypeLayout.HeightAt(point.x, point.y) + 0.2f, point.y);
 
-        private void FirePlayerGun()
+        private void FirePlayerGun() => FirePlayerGunForSeat(false);
+
+        private void FirePlayerGunForSeat(bool authorizedRemote)
         {
-            if (Time.time < nextShot || !SeatCanFire || Gunner == null ||
-                Gunner.ViewCamera == null) return;
+            if (Time.time < nextShot || (!authorizedRemote && (!SeatCanFire || Gunner == null || Gunner.ViewCamera == null))) return;
             nextShot = Time.time + GunInterval;
             Vector3 muzzle = gunMuzzle.position;
             PrototypeBallisticProjectile.LaunchMountedRound(runtime, Team, transform,
@@ -503,14 +526,14 @@ namespace Ironfront.UnityPrototype
         {
             var result = new List<Vector2>();
             if (ClearSegment(start, end)) { result.Add(end); return result; }
-            const int count = 45;
+            const int count = PrototypeLayout.MapSize / 16;
             const int total = count * count;
             var points = new Vector2[total];
             var walkable = new bool[total];
             for (int index = 0; index < total; index++)
             {
-                points[index] = new Vector2((index % count + 0.5f) * 16f - 360f,
-                    (index / count + 0.5f) * 16f - 360f);
+                points[index] = new Vector2((index % count + 0.5f) * 16f - PrototypeLayout.HalfMap,
+                    (index / count + 0.5f) * 16f - PrototypeLayout.HalfMap);
                 walkable[index] = !PrototypeLayout.Collides(points[index], Clearance);
             }
             int first = VisibleVehicleNode(start, points, walkable);
@@ -604,7 +627,7 @@ namespace Ironfront.UnityPrototype
 
         private void BuildModel()
         {
-            hullCollider = gameObject.AddComponent<BoxCollider>();
+            hullCollider = PrototypeVehicleContact.CreateHull(gameObject);
             hullCollider.center = new Vector3(0f, 1f, 0f);
             hullCollider.size = new Vector3(3.4f, 1.9f, 5.2f);
             Material body = Team == PrototypeTeam.Blue ?

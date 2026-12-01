@@ -9,28 +9,28 @@ namespace Ironfront.UnityPrototype
     {
         private const float StepSeconds = 0.02f;
         private const float ShellBlastRadius = 4.5f;
-        private readonly List<Vector3> trail = new List<Vector3>(32);
         private PrototypeRuntime runtime;
         private PrototypeTeam team;
         private Transform owner;
         private object scoreActor;
         private PrototypeWeaponDefinition weapon;
-        private LineRenderer line;
+        private PrototypeFlightTrail flight;
         private Vector3 velocity;
         private Vector3 launchOrigin;
         private float maxRange;
         private float distanceTravelled;
         private float damageScale;
         private float mountedDamage;
+        private Vector3 hitNormal;
         private bool shell;
         private bool rocket;
 
         public static PrototypeBallisticProjectile LaunchBullet(PrototypeRuntime game,
             PrototypeTeam side, Transform shooter, Vector3 origin, Vector3 direction,
-            PrototypeWeaponDefinition gun, float scale = 1f)
+            PrototypeWeaponDefinition gun, float scale = 1f, Transform muzzleSocket = null)
         {
             return Launch(game, side, shooter, origin, direction.normalized * gun.MuzzleVelocity,
-                gun.MaxRange, gun, scale, false, false, 0f);
+                gun.MaxRange, gun, scale, false, false, 0f, muzzleSocket);
         }
 
         public static PrototypeBallisticProjectile LaunchMountedRound(PrototypeRuntime game,
@@ -59,7 +59,7 @@ namespace Ironfront.UnityPrototype
         private static PrototypeBallisticProjectile Launch(PrototypeRuntime game,
             PrototypeTeam side, Transform shooter, Vector3 origin, Vector3 initialVelocity,
             float range, PrototypeWeaponDefinition gun, float scale, bool isShell,
-            bool isRocket, float directDamage)
+            bool isRocket, float directDamage, Transform muzzleSocket = null)
         {
             var projectileObject = new GameObject(isShell ? "T90 cannon shell" :
                 isRocket ? "Anti-armor rocket" : "Ballistic round");
@@ -78,15 +78,19 @@ namespace Ironfront.UnityPrototype
             projectile.mountedDamage = directDamage;
             projectile.shell = isShell;
             projectile.rocket = isRocket;
-            projectile.line = projectileObject.AddComponent<LineRenderer>();
-            projectile.line.sharedMaterial = game.TracerMaterial(side);
-            projectile.line.useWorldSpace = true;
-            projectile.line.numCapVertices = 2;
-            projectile.line.startWidth = isShell || isRocket ? 0.13f : 0.045f;
-            projectile.line.endWidth = isShell || isRocket ? 0.055f : 0.012f;
-            projectile.trail.Add(origin);
-            projectile.line.positionCount = 1;
-            projectile.line.SetPosition(0, origin);
+            if (isRocket)
+                projectile.flight = PrototypeFlightTrail.Exhaust(projectileObject,game.TracerMaterial(side),origin,.13f,.055f,8);
+            else if (gun?.Id != PrototypeWeaponId.Pistol)
+            {
+                var style = isShell ? FlightStreakStyle.Cannon : gun?.Id switch {
+                    null => FlightStreakStyle.MachineGun,
+                    PrototypeWeaponId.Lmg => FlightStreakStyle.MachineGun,
+                    PrototypeWeaponId.Smg => FlightStreakStyle.Smg,
+                    PrototypeWeaponId.Marksman or PrototypeWeaponId.Sniper => FlightStreakStyle.Precision,
+                    _ => FlightStreakStyle.Rifle
+                };
+                projectile.flight = game.Tracers.BeginFlight(shooter,style,origin);
+            }
             if (isShell)
             {
                 GameObject body = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -102,8 +106,10 @@ namespace Ironfront.UnityPrototype
             else PrototypeCombatFeedback.Play(shooter, isShell ?
                 PrototypeCombatSound.TankCannon : isRocket ?
                 PrototypeCombatSound.RocketLaunch : PrototypeCombatSound.MountedGun);
-            PrototypeCombatFeedback.Muzzle(game, origin, initialVelocity.normalized,
-                isShell ? 1.7f : isRocket ? .9f : .33f);
+            float flashLength = isShell ? 1.7f : isRocket ? .9f :
+                gun == null ? .64f : gun.Id == PrototypeWeaponId.Pistol ? .27f :
+                gun.Id == PrototypeWeaponId.Sniper ? .60f : .43f;
+            PrototypeCombatFeedback.Muzzle(game, origin, initialVelocity.normalized, flashLength, muzzleSocket);
             return projectile;
         }
 
@@ -138,13 +144,18 @@ namespace Ironfront.UnityPrototype
                     out Collider collider))
                 {
                     transform.position = impact;
-                    AddTrailPoint(impact);
+                    if (rocket) flight.Move(impact);
+                    flight.StopStreak();
+                    bool ground = collider == runtime.TerrainCollider;
+                    float size = shell || rocket ? 1.8f : weapon == null ? 1.18f :
+                            weapon.Id == PrototypeWeaponId.Pistol ? .78f : 1f;
+                    if (ground) runtime.GroundImpacts.Show(impact, hitNormal, direction, size);
+                    else if (!shell && !rocket) runtime.GroundImpacts.ShowContact(runtime, collider, impact, hitNormal, direction, size);
                     if (shell || rocket) Explode(impact);
                     else
                     {
                         ApplyBulletDamage(collider,
                             distanceTravelled + Vector3.Distance(start, impact));
-                        PrototypeCombatFeedback.Impact(runtime, impact);
                     }
                     Destroy(gameObject, shell || rocket ? 0.10f : 0.025f);
                     enabled = false;
@@ -154,11 +165,12 @@ namespace Ironfront.UnityPrototype
                 distanceTravelled += allowed;
                 velocity += Physics.gravity * dt * (rocket ? .15f : 1f);
                 if (rocket) transform.rotation = Quaternion.LookRotation(velocity.normalized);
-                AddTrailPoint(transform.position);
+                flight.Move(transform.position);
                 if (allowed < length) break;
             }
             if (distanceTravelled >= maxRange)
             {
+                flight.StopStreak();
                 if (rocket) Explode(transform.position);
                 Destroy(gameObject);
             }
@@ -171,13 +183,15 @@ namespace Ironfront.UnityPrototype
             collider = null;
             float nearest = length;
             foreach (RaycastHit hit in Physics.RaycastAll(start, direction, length,
-                ~0, QueryTriggerInteraction.Ignore))
+                ~0, QueryTriggerInteraction.Collide))
             {
+                if (hit.collider.isTrigger && !hit.collider.TryGetComponent<PrototypeInfantryLean>(out _)) continue;
                 if (owner != null && hit.collider.transform.IsChildOf(owner)) continue;
                 if (hit.distance >= nearest) continue;
                 nearest = hit.distance;
                 collider = hit.collider;
                 impact = hit.point;
+                hitNormal = hit.normal;
             }
             // The local player uses Unity's Ignore Raycast layer. Test their
             // body explicitly so AI and host-controlled guests can still hit it.
@@ -193,6 +207,7 @@ namespace Ironfront.UnityPrototype
                     nearest = along;
                     collider = player.GetComponent<Collider>();
                     impact = start + direction * along;
+                    hitNormal = -direction;
                 }
             }
             return collider != null;
@@ -295,13 +310,6 @@ namespace Ironfront.UnityPrototype
             else apply();
         }
 
-        private void AddTrailPoint(Vector3 point)
-        {
-            trail.Add(point);
-            int limit = shell ? 32 : 8;
-            if (trail.Count > limit) trail.RemoveAt(0);
-            line.positionCount = trail.Count;
-            for (int i = 0; i < trail.Count; i++) line.SetPosition(i, trail[i]);
-        }
+        private void OnDestroy() => flight.StopStreak();
     }
 }

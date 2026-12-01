@@ -23,10 +23,10 @@ namespace Ironfront.UnityPrototype
 
         private void BuildFixedPoints()
         {
-            AddFixed(PrototypeLayout.BlueBase, "蓝方基地中立补给点", true);
-            AddFixed(PrototypeLayout.RedBase, "红方基地中立补给点", true);
+            AddFixed(PrototypeLayout.BlueBase, "蓝方基地补给站", true);
+            AddFixed(PrototypeLayout.RedBase, "红方基地补给站", true);
             foreach (PrototypeLayout.Objective objective in PrototypeLayout.Objectives)
-                AddFixed(objective.Position, objective.Id + " 区中立补给点", false);
+                AddFixed(objective.Position, objective.Id + " 区补给站", false);
         }
         private void AddFixed(Vector2 anchor, string name, bool isBase)
         {
@@ -88,6 +88,7 @@ namespace Ironfront.UnityPrototype
             float cooldown = ResupplyReadyIn(player);
             if (cooldown > 0f) return Reject("补给冷却 " + Mathf.CeilToInt(cooldown) + " 秒（所有补给点共用）。", out reason);
             if (!player.ResupplyAllFromCrate()) return Reject("弹药与兵种装备已满，无需补给。", out reason);
+            player.ReachForSupply(point.transform.position);
             nextResupplyAt[player] = Time.time + ResupplyCooldown;
             reason = "已补满弹药与装备 · 补给冷却 30 秒。"; SetStatus(reason);
             PrototypeCombatFeedback.Support(runtime, point.transform.position, PrototypeInfantryClass.Assault);
@@ -95,22 +96,29 @@ namespace Ironfront.UnityPrototype
         }
         public bool TryDeployCrate(PrototypePlayer player, out string reason)
         {
+            Vector2 direction = new Vector2(player != null ? player.transform.forward.x : 0f, player != null ? player.transform.forward.z : 0f).normalized;
+            Vector2 site = player == null ? Vector2.zero : player.MapPosition + direction * 2.15f;
+            return PlaceAt(player, site, .9f, true, out reason);
+        }
+
+        internal bool PlaceAt(PrototypePlayer player, Vector2 candidate, float radius, bool commit, out string reason, Quaternion? orientation = null)
+        {
             if (!Eligible(player, out reason)) return Reject(reason, out reason);
             if (runtime.IsNetworkSession) return Reject("可部署补给箱当前用于单人战局。", out reason);
             if (player.Class != PrototypeInfantryClass.Assault) return Reject("只有突击兵可以按 6 放置中立补给箱。", out reason);
             float cooldown = DeployReadyIn(player);
             if (cooldown > 0f) return Reject("补给箱部署冷却 " + Mathf.CeilToInt(cooldown) + " 秒。", out reason);
-            Vector2 forward = new Vector2(player.transform.forward.x, player.transform.forward.z).normalized;
-            Vector2 candidate = player.MapPosition + forward * 2.15f;
-            if (!SpawnClear(candidate, .9f) || PrototypeLayout.CirclePathBlocked(player.MapPosition, candidate, .7f) ||
+            if (!SpawnClear(candidate, radius) || PrototypeLayout.CirclePathBlocked(player.MapPosition, candidate, .7f) ||
                 !PlacementPathClear(player, candidate))
                 return Reject("前方受阻，未消耗部署冷却。", out reason);
+            if (!commit) return true;
             PrototypeAmmoSupplyPoint oldest = null;
             if (OwnedCount(player) >= OwnedCrateLimit)
                 foreach (PrototypeAmmoSupplyPoint point in points)
                     if (point != null && point.Alive && point.IsDeployable && point.Owner == player)
                     { oldest = point; break; }
-            Create(candidate, "中立弹药补给箱", player);
+            var placed = Create(candidate, "便携补给箱", player);
+            if (orientation.HasValue) placed.transform.rotation = orientation.Value;
             nextDeployAt[player] = Time.time + CrateDeployCooldown;
             if (oldest != null) { oldest.Retire(); points.Remove(oldest); UnityEngine.Object.Destroy(oldest.gameObject); }
             reason = "中立弹药箱已放置 · 部署冷却 90 秒。"; SetStatus(reason);
@@ -139,7 +147,7 @@ namespace Ironfront.UnityPrototype
             foreach (RaycastHit hit in Physics.SphereCastAll(start, .15f, travel.normalized, travel.magnitude,
                 ~(1 << 2), QueryTriggerInteraction.Ignore))
             {
-                if (hit.collider.transform.IsChildOf(player.transform) || hit.collider.gameObject.name == "Terrain 720 m") continue;
+                if (hit.collider.transform.IsChildOf(player.transform) || hit.collider.gameObject.name == PrototypeLayout.TerrainName) continue;
                 return false;
             }
             return true;
@@ -164,7 +172,7 @@ namespace Ironfront.UnityPrototype
             foreach (Collider collider in Physics.OverlapBox(new Vector3(position.x, floor + .42f, position.y),
                 new Vector3(radius, .39f, radius), Quaternion.identity, ~(1 << 2), QueryTriggerInteraction.Ignore))
             {
-                if (!collider.enabled || collider.gameObject.name == "Terrain 720 m") continue;
+                if (!collider.enabled || collider.gameObject.name == PrototypeLayout.TerrainName) continue;
                 return false;
             }
             return true;

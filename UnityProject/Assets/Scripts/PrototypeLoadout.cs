@@ -16,14 +16,17 @@ namespace Ironfront.UnityPrototype
         public PrototypeWeaponId secondary = PrototypeWeaponId.Pistol;
         public PrototypeThrowableId throwable = PrototypeThrowableId.Frag;
 
+        public IF27Attachments carbine;
+
         public PrototypeLoadout Copy() => new PrototypeLoadout
         {
             role = role, primary = primary, secondary = secondary,
-            throwable = throwable
+            throwable = throwable, carbine = carbine
         };
 
         public void Validate()
         {
+            carbine.Validate();
             if (!Enum.IsDefined(typeof(PrototypeInfantryClass), role))
                 role = PrototypeInfantryClass.Assault;
             if (!PrototypeInfantryRoles.IsPrimaryWeaponAllowed(role, primary))

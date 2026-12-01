@@ -44,6 +44,9 @@ namespace Ironfront.UnityPrototype
         Vector3 GetSeatPosition(int seat);
         Vector3 GetSeatCameraPosition(int seat);
         bool TrySetPlayerSeat(PrototypePlayer player, int seat);
+        bool TryReservePassenger(PrototypeRemotePlayer peer, int seat);
+        void ReleasePassenger(PrototypeRemotePlayer peer);
+        void ApplyRemoteControls(PrototypeRemotePlayer peer, PrototypeLanInput input, float dt);
     }
 
     // A local seat ledger shared by all eight vehicle kinds. A failed transfer
@@ -75,8 +78,12 @@ namespace Ironfront.UnityPrototype
         public PrototypePlayer Driver => occupants[0] as PrototypePlayer;
         public PrototypeVehicleSeatRole PlayerRole => GetRole(PlayerSeat);
         public bool CanDrive => Player != null && PlayerSeat == 0;
-        public bool CanFire => Player != null &&
-            (PlayerSeat == 0 ? driverCanFire : PlayerSeat == 1 && gunnerCanFire);
+        public bool SeatArmed(int seat) => seat == 0 ? driverCanFire : seat == 1 && gunnerCanFire;
+        public bool CanFire => Player != null && SeatArmed(PlayerSeat);
+        public bool HasRemoteDriver => occupants[0] is PrototypeRemotePlayer;
+        public bool Controls(PrototypeRemotePlayer peer) => peer != null && peer.IsConnected && peer.Alive &&
+            owner.Alive && !runtime.IsNetworkReplica && runtime.MatchStarted && !runtime.Match.Winner.HasValue &&
+            Valid(peer.Seat) && occupants[peer.Seat] == peer;
 
         public MonoBehaviour GetOccupant(int seat) =>
             Valid(seat) ? occupants[seat] : null;

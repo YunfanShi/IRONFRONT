@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
@@ -61,7 +62,11 @@ namespace Ironfront.UnityPrototype.Editor
                 Transform rightFoot = pelvis.Find("Right leg/Knee/Ankle");
                 PrototypeCombinedVehicleVisual vehicleModel = (PrototypeCombinedVehicleVisual)GetField(bike, "model");
                 Check(bike.SeatCount == 2 && !bike.SeatCanFire, "existing two unarmed seats preserved");
-                Check(vehicleModel.Hull.size == new Vector3(.78f, 1.6f, 2.55f), "gameplay hull remains unchanged");
+                var vehicleArt = fixture.GetComponentInChildren<PrototypeVehicleArtRig>(true);
+                Vector3 hullSize = vehicleArt != null ? vehicleArt.HullSize : new Vector3(.78f, 1.6f, 2.55f);
+                Check(vehicleModel.Hull.size == hullSize, "motorcycle uses its authored hull dimensions");
+                bool BodyShown() => visual.ArtRig != null ? visual.ArtRig.Bodies.All(r => r.enabled) :
+                    torso.Find("Uniform").GetComponent<Renderer>().enabled && torso.Find("Head/Helmet shell").GetComponent<Renderer>().enabled;
                 foreach (Collider collider in fixture.GetComponentsInChildren<Collider>())
                     Check(collider == vehicleModel.Hull || !collider.enabled, "new detail has no gameplay colliders");
                 foreach (float steering in new[] { -1f, 0f, 1f })
@@ -81,10 +86,10 @@ namespace Ironfront.UnityPrototype.Editor
                 Check(Quaternion.Angle(vehicleModel.MotorcycleFrontWheel.localRotation, Quaternion.identity) > 1f &&
                     Quaternion.Angle(vehicleModel.MotorcycleRearWheel.localRotation, Quaternion.identity) > 1f,
                     "front and rear wheels rotate with traveled speed");
-                Check(leftHand.Find("Glove").GetComponent<Renderer>().enabled &&
-                    rightHand.Find("Glove").GetComponent<Renderer>().enabled &&
-                    !torso.Find("Uniform").GetComponent<Renderer>().enabled &&
-                    !torso.Find("Head/Helmet shell").GetComponent<Renderer>().enabled,
+                bool armsOnly = visual.ArtRig != null ?
+                    visual.ArtRig.Arms.All(r => r.enabled) && visual.ArtRig.Bodies.All(r => !r.enabled) :
+                    leftHand.Find("Glove").GetComponent<Renderer>().enabled && rightHand.Find("Glove").GetComponent<Renderer>().enabled && !BodyShown();
+                Check(armsOnly,
                     "first person shows exactly the real arms without body/head occlusion");
                 Check(!visual.HeldWeapon.activeInHierarchy &&
                     !((GameObject)GetField(player, "firstPersonWeapon")).activeInHierarchy,
@@ -135,8 +140,7 @@ namespace Ironfront.UnityPrototype.Editor
                 }
                 player.ViewCamera.aspect = savedAspect; Refresh(player, visual);
                 player.TogglePerspective(); Refresh(player, visual);
-                Check(!player.IsFirstPerson && torso.Find("Uniform").GetComponent<Renderer>().enabled &&
-                    torso.Find("Head/Helmet shell").GetComponent<Renderer>().enabled,
+                Check(!player.IsFirstPerson && BodyShown(),
                     "third person restores the complete same rider");
                 CheckHandsAndFeet(bike, leftHand, rightHand, leftFoot, rightFoot);
                 Check(Vector3.Distance(player.ViewCamera.transform.position, bike.SeatPosition) > 3f,
@@ -156,8 +160,7 @@ namespace Ironfront.UnityPrototype.Editor
                 player.ForceExitVehicle();
                 Check(player.CurrentVehicle == null && player.IsFirstPerson == infantryFirstPerson,
                     "exit restores saved infantry perspective");
-                Check(torso.Find("Uniform").GetComponent<Renderer>().enabled &&
-                    torso.Find("Head/Helmet shell").GetComponent<Renderer>().enabled,
+                Check(BodyShown(),
                     "exit restores body renderers for later infantry views");
                 Check(Vector3.Distance(model.localPosition, new Vector3(0f, -.86f, 0f)) > .1f,
                     "exit restores normal ground stance instead of the riding origin");
@@ -189,8 +192,9 @@ namespace Ironfront.UnityPrototype.Editor
             Check(Vector3.Distance(leftHand.position, bike.MotorcycleGripTarget(true, seat).position) < .012f &&
                 Vector3.Distance(rightHand.position, bike.MotorcycleGripTarget(false, seat).position) < .012f,
                 "hands contact actual moving grips for seat " + seat);
-            Check(Vector3.Distance(leftFoot.position, bike.MotorcyclePegTarget(true, seat).position) < .012f &&
-                Vector3.Distance(rightFoot.position, bike.MotorcyclePegTarget(false, seat).position) < .012f,
+            float soleHeight = leftFoot.GetComponentInParent<PrototypeSoldierVisual>().ArtRig != null ? .14f : 0f;
+            Check(Vector3.Distance(leftFoot.position - leftFoot.up * soleHeight, bike.MotorcyclePegTarget(true, seat).position) < .012f &&
+                Vector3.Distance(rightFoot.position - rightFoot.up * soleHeight, bike.MotorcyclePegTarget(false, seat).position) < .012f,
                 "boot soles stay on actual peg targets for seat " + seat);
             Check(Quaternion.Angle(leftHand.rotation, bike.MotorcycleGripTarget(true, seat).rotation) < .01f &&
                 Quaternion.Angle(rightHand.rotation, bike.MotorcycleGripTarget(false, seat).rotation) < .01f,

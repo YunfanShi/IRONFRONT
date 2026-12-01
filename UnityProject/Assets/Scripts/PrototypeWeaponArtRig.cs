@@ -39,6 +39,29 @@ namespace Ironfront.UnityPrototype
         float packWeight;
         public bool UsesSoldierPack => packMotion != null && packMotion.Valid;
         public string SourceAction => UsesSoldierPack ? (ReloadActive ? packMotion.Reload.sourceAction : packMotion.Hold.sourceAction) : "";
+        bool longGunReload;
+        private float handlingWeight;
+        internal void BraceViewHand(Transform eye, float brace, float crate, Vector3 crateHand, Vector3 crateRight, float supply, Vector3 supplyPoint)
+        {
+            float weight = Mathf.Max(Mathf.Max(brace, crate), supply);
+            if (viewArms == null || weight <= 0f) return;
+            Vector3 target = crate > brace ? crateHand : eye.TransformPoint(new Vector3(-.25f,-.39f,.46f));
+            if (supply > brace && supply > crate) target = supplyPoint;
+            viewArms.PoseWeaponViewArms(Vector3.Lerp(RightGrip.position, crateRight, crate), Vector3.Lerp(SupportPosition,target,weight),
+                Quaternion.Slerp(RightGrip.rotation, eye.rotation * Quaternion.Euler(52f, 5f, 70f), crate), Quaternion.Slerp(SupportRotation,eye.rotation*Quaternion.Euler(66f,-7f,-70f),weight));
+        }
+        private Renderer[] carriedViews;
+        private bool carryingCase;
+        internal void SetCarryingCase(bool carry)
+        {
+            if (carry == carryingCase || viewArms == null) return;
+            carryingCase = carry;
+            if (carriedViews == null)
+                carriedViews = System.Array.FindAll(GetComponentsInChildren<Renderer>(true),
+                    renderer => !renderer.transform.IsChildOf(viewArms.transform));
+            foreach (Renderer part in carriedViews) part.forceRenderingOff = carry;
+        }
+        Vector3 magazineContact, knucklesFromWrist, rightWristHome;
         Transform freshMagazine;
         Renderer[] magazineRenderers;
         public float SupportGrasp { get; private set; } = .85f;
@@ -66,7 +89,7 @@ namespace Ironfront.UnityPrototype
             SetPresentation(false, 0f, 100f);
         }
         public static PrototypeWeaponArtRig Create(Transform parent, PrototypeWeaponId id,
-            bool firstPerson, PrototypeTeam team)
+            bool firstPerson, PrototypeTeam team, IF27Attachments attachments = default)
         {
             string resource = id == PrototypeWeaponId.Carbine ? "IF27" : "Batch2/" + id;
             var prefab = Resources.Load<GameObject>("Weapons/" + resource + (firstPerson ? "View" : "World"));
@@ -77,24 +100,67 @@ namespace Ironfront.UnityPrototype
             rig.pistolCandidate = id == PrototypeWeaponId.Pistol;
             rig.ResizeWeapon(id == PrototypeWeaponId.Pistol ? 1.55f : 1.15f);
             rig.CalibrateWristTargets(id);
+            if (id == PrototypeWeaponId.Carbine && attachments.Count != 0)
+            {
+                attachments.Dress(rig);
+                rig.leftHome = rig.LeftGrip.localPosition;
+            }
             if (firstPerson)
             {
-                rig.handCandidate = id == PrototypeWeaponId.Pistol;
-                rig.pistolCandidate = id == PrototypeWeaponId.Pistol;
-                // P8 uses Reload02 on the original hands. IF-27 keeps its 0.66.2 original hands and procedural motion.
                 rig.viewArms = PrototypeSoldierArtRig.CreateWeaponViewArms(rig.transform, team,
                     rig.handCandidate && !rig.pistolCandidate, rig.pistolCandidate);
-                if (rig.handCandidate)
-                {
-                    rig.freshMagazine = Instantiate(rig.Magazine.gameObject, rig.Magazine.parent, false).transform;
-                    rig.freshMagazine.name = "Fresh reload magazine";
-                    rig.freshMagazine.gameObject.SetActive(false);
-                    rig.magazineRenderers = rig.Magazine.GetComponentsInChildren<Renderer>();
-                    rig.InitializePackMotion();
-                }
-                rig.SetPresentation(false, 0, 100);
+                rig.freshMagazine = Instantiate(rig.Magazine.gameObject, rig.Magazine.parent, false).transform;
+                rig.freshMagazine.name = "Fresh reload magazine";
+                rig.freshMagazine.gameObject.SetActive(false);
+                rig.magazineRenderers = rig.Magazine.GetComponentsInChildren<Renderer>(true);
+                if (rig.handCandidate) rig.InitializePackMotion();
             }
+            if (!rig.pistolCandidate) rig.BindLongGunReload(id);
+            rig.SetPresentation(false, 0, 100);
             return rig;
+        }
+
+        void BindLongGunReload(PrototypeWeaponId id)
+        {
+            longGunReload = true;
+            handlingWeight = id switch
+            {
+                PrototypeWeaponId.Smg => -.8f, PrototypeWeaponId.Carbine => 0f,
+                PrototypeWeaponId.Marksman => .24f, PrototypeWeaponId.BattleRifle => .40f,
+                PrototypeWeaponId.Sniper => .60f, PrototypeWeaponId.Lmg => 1f, _ => 0f
+            };
+            rightWristHome = RightGrip.localPosition;
+            var surface = Magazine.GetComponentInChildren<MeshRenderer>();
+            if (!surface) surface = Magazine.GetComponentInChildren<MeshRenderer>(true);
+            var shape = surface.localBounds;
+            Vector3 InMagazine(Vector3 p) => Magazine.InverseTransformPoint(surface.transform.TransformPoint(p));
+            var bounds = new Bounds(InMagazine(shape.center), Vector3.zero);
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1);
+                bounds.Encapsulate(InMagazine(shape.center + Vector3.Scale(shape.extents,corner)));
+            }
+            // Measure the hand-facing side on the authored mesh, including flush magazines and the H60 box.
+            magazineContact = id == PrototypeWeaponId.Carbine
+                ? bounds.center + new Vector3(-.029f,-.012f,-.029f)
+                : bounds.center - Vector3.Scale(bounds.extents,new Vector3(.79f,.44f,.28f));
+
+            if (viewArms != null)
+            {
+                // Sample the same resting hand used for this first-person skin.
+                SetPresentation(false, 0, 100);
+                Vector3 offset = viewArms.Fingers[0].position - SupportPosition;
+                knucklesFromWrist = Quaternion.Inverse(supportLocalRotation) * transform.InverseTransformVector(offset);
+            }
+            else
+            {
+                var soldier = GetComponentInParent<PrototypeSoldierVisual>();
+                if (soldier == null || soldier.ArtRig == null) return;
+                var hand = soldier.ArtRig.Bindings[7];
+                Quaternion wrist = hand.Bone.rotation * Quaternion.Inverse(hand.RotationOffset);
+                Vector3 offset = soldier.ArtRig.Fingers[0].position - hand.Bone.position;
+                knucklesFromWrist = Quaternion.Inverse(wrist) * offset / transform.lossyScale.x;
+            }
         }
         void ResizeWeapon(float scale)
         {
@@ -182,6 +248,14 @@ namespace Ironfront.UnityPrototype
         {
             bool scoped=UsesScope && viewArms!=null && aiming;
             if(scoped==ScopeViewActive)return;
+            if (prismRenderer != null)
+            {
+                if (scoped && prismCamera == null) CreatePrismCamera();
+                if (prismCamera != null) prismCamera.enabled = scoped;
+                prismRenderer.sharedMaterials = scoped ? prismAimed : prismIdle;
+                ScopeViewActive = scoped;
+                return;
+            }
             if(scoped)
             {
                 scopedRenderers=GetComponentsInChildren<Renderer>();scopedEnabled=new bool[scopedRenderers.Length];
@@ -193,7 +267,7 @@ namespace Ironfront.UnityPrototype
         }
         void OnGUI()
         {
-            if(!ScopeViewActive||Event.current.type!=EventType.Repaint)return;
+            if(prismRenderer!=null||!ScopeViewActive||Event.current.type!=EventType.Repaint)return;
             // Use the actual aimed camera image and its existing weapon FOV.
             // The magnifying view replaces the reconstructed solid lens, while
             // the authored scope remains visible during hip fire and reloads.
@@ -216,34 +290,95 @@ namespace Ironfront.UnityPrototype
             {float step=r*.18f*n;GUI.DrawTexture(new Rect(cx+step-line*.5f,cy-4*line,line,8*line),Texture2D.whiteTexture);GUI.DrawTexture(new Rect(cx-4*line,cy+step-line*.5f,8*line,line),Texture2D.whiteTexture);}
             GUI.color=new Color(.8f,.05f,.02f);GUI.DrawTexture(new Rect(cx-line,cy-line,line*2,line*2),Texture2D.whiteTexture);GUI.color=color;GUI.depth=depth;
         }
+        Renderer prismRenderer;
+        Material[] prismIdle, prismAimed;
+        Material prismLens;
+        Camera prismCamera;
+        RenderTexture prismView;
+        const int FirstPersonPrismLayer = 28;
+        public void ConfigurePrism(Renderer renderer)
+        {
+            prismRenderer=renderer;
+            prismIdle=renderer.sharedMaterials;
+            UsesScope=true;
+            EyeRelief=.13f;
+        }
+
+        void CreatePrismCamera()
+        {
+            var main = GetComponentInParent<Camera>();
+            var eye = new GameObject("PRISM 02 optical view");
+            eye.transform.SetParent(main.transform, false);
+            prismCamera = eye.AddComponent<Camera>();
+            prismCamera.CopyFrom(main);
+            PrototypeMenuPreview.SetLayerRecursively(transform, FirstPersonPrismLayer);
+            prismCamera.cullingMask &= ~(1 << FirstPersonPrismLayer);
+            prismCamera.depth = main.depth - 1;
+            prismView = new RenderTexture(384, 384, 24, RenderTextureFormat.Default)
+            {
+                name = "PRISM 02 sight picture", wrapMode = TextureWrapMode.Clamp
+            };
+            prismCamera.targetTexture = prismView;
+            prismCamera.aspect = 1f;
+            const float captureHeight = .45f;
+            prismCamera.fieldOfView = 2f * Mathf.Atan(Mathf.Tan(76f * Mathf.Deg2Rad / 2f) * captureHeight / 2f) * Mathf.Rad2Deg;
+            prismLens = new Material(Resources.Load<Shader>("Weapons/Accessories/PrismDisplay"));
+            prismLens.SetTexture("_View", prismView);
+            prismLens.SetFloat("_CaptureHeight", captureHeight);
+            prismAimed = (Material[])prismIdle.Clone();
+            for (int i = 0; i < prismIdle.Length; i++)
+                if (prismIdle[i].name == "Petrol_blue_lens_coating") prismAimed[i] = prismLens;
+        }
+
+        void OnDisable()
+        {
+            if (prismCamera != null) SetAiming(false);
+        }
+
+        void OnDestroy()
+        {
+            if (prismCamera != null)
+            {
+                prismCamera.targetTexture = null;
+                Destroy(prismCamera.gameObject);
+            }
+            if (prismView != null) Destroy(prismView);
+            if (prismLens != null) Destroy(prismLens);
+        }
         static float Ease(float t, float from, float to) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(from, to, t));
         public void SetPresentation(bool reloading, float phase, float shotAge)
         {
             Initialize(); if (!initialized) return;
+            if (reloading && ScopeViewActive) SetAiming(false);
             ReloadActive = reloading;
             float p = reloading ? Mathf.Clamp01(phase) : 0f;
-            float outAmount = Ease(p,.18f,.40f) * (1f-Ease(p,.52f,.72f));
-            Magazine.localPosition = magazineHome + MagazineTravel * outAmount;
-            Magazine.localRotation = magazineRotation * Quaternion.Euler(-12f*outAmount,0,-8f*outAmount);
-            float charge = Ease(p,.82f,.88f)*(1f-Ease(p,.90f,.94f));
+            float charge = longGunReload ? 0f : Ease(p,.82f,.88f)*(1f-Ease(p,.90f,.94f));
             float shot = shotAge >= 0 && shotAge < .085f ? Mathf.Sin(shotAge/.085f*Mathf.PI) : 0;
-            float cycle = CycleHandleOnShot && shotAge >= 0 && shotAge < .65f ?
+            float cycle = CycleHandleOnShot && !(longGunReload && reloading) && shotAge >= 0 && shotAge < .65f ?
                 Ease(shotAge,.10f,.26f)*(1f-Ease(shotAge,.38f,.60f)) : 0f;
             ChargingHandle.localPosition = chargingHome + Vector3.back * (ChargingTravel*Mathf.Max(charge,cycle));
             Bolt.localPosition = boltHome + Vector3.back * (BoltTravel * Mathf.Max(charge,shot));
-            float magReach=Ease(p,.03f,.17f)*(1f-Ease(p,.73f,.80f));
-            float chargeReach=Ease(p,.78f,.82f)*(1f-Ease(p,.94f,1f));
-            supportLocal=Vector3.Lerp(transform.InverseTransformPoint(LeftGrip.parent.TransformPoint(leftHome)),transform.InverseTransformPoint(MagazineGrip.position),magReach);
-            supportLocal=Vector3.Lerp(supportLocal,transform.InverseTransformPoint(ChargingGrip.position),chargeReach);
-            Quaternion magazineWrist=Quaternion.Inverse(transform.rotation)*MagazineGrip.rotation*Quaternion.Euler(10f,180f,0f);
-            supportLocalRotation=Quaternion.Slerp(LeftHandRotation,magazineWrist,magReach);
-            supportLocalRotation=Quaternion.Slerp(supportLocalRotation,Quaternion.Euler(70f,180f,15f),chargeReach);
-            if (handCandidate && !(pistolCandidate && UsesSoldierPack)) PresentHandReload(reloading, p, shot, cycle);
+            if (longGunReload) PresentLongGunMagazine(reloading, p);
+            else
+            {
+                float outAmount = Ease(p,.18f,.40f) * (1f-Ease(p,.52f,.72f));
+                Magazine.localPosition = magazineHome + MagazineTravel * outAmount;
+                Magazine.localRotation = magazineRotation * Quaternion.Euler(-12f*outAmount,0,-8f*outAmount);
+                float magReach=Ease(p,.03f,.17f)*(1f-Ease(p,.73f,.80f));
+                float chargeReach=Ease(p,.78f,.82f)*(1f-Ease(p,.94f,1f));
+                supportLocal=Vector3.Lerp(transform.InverseTransformPoint(LeftGrip.parent.TransformPoint(leftHome)),transform.InverseTransformPoint(MagazineGrip.position),magReach);
+                supportLocal=Vector3.Lerp(supportLocal,transform.InverseTransformPoint(ChargingGrip.position),chargeReach);
+                Quaternion magazineWrist=Quaternion.Inverse(transform.rotation)*MagazineGrip.rotation*Quaternion.Euler(10f,180f,0f);
+                supportLocalRotation=Quaternion.Slerp(LeftHandRotation,magazineWrist,magReach);
+                supportLocalRotation=Quaternion.Slerp(supportLocalRotation,Quaternion.Euler(70f,180f,15f),chargeReach);
+                if (handCandidate && !(pistolCandidate && UsesSoldierPack)) PresentHandReload(reloading, p, shot, cycle);
+            }
             if(viewArms!=null)
             {
                 viewArms.PistolPose = pistolCandidate;
                 viewArms.MagazinePoseBlend = reloading ? Ease(p,.08f,.22f)*(1f-Ease(p,.92f,1f)) : 0f;
-                viewArms.ChargingPoseBlend = reloading && !UsesSoldierPack ? Ease(p,.76f,.82f)*(1f-Ease(p,.92f,1f)) : 0f;
+                viewArms.ChargingPoseBlend = reloading && !longGunReload && !UsesSoldierPack ? Ease(p,.76f,.82f)*(1f-Ease(p,.92f,1f)) : 0f;
+                if (longGunReload) viewArms.SupportHandWeight = 1f - SupportGrasp;
                 viewArms.LeftGrasp = SupportGrasp;
                 viewArms.LeftPinch = SupportPinch;
                 viewArms.TriggerRelease = reloading ? Ease(p,0f,.08f)*(1f-Ease(p,.94f,1f)) : 0f;
@@ -312,7 +447,19 @@ namespace Ironfront.UnityPrototype
         }
         Quaternion SourceLeftRotation(Quaternion rotation) => UsesLegacySourceHands?
             rotation*legacyLeftBasis:Quaternion.Euler(18f,0,0)*rotation;
-        // Actual authored weapon motion, expressed relative to its first frame.
+        public bool TryGetReloadView(float phase,out Vector3 position,out Quaternion rotation)
+        {
+            if (!longGunReload) return TrySourceReloadView(phase, out position, out rotation);
+            float lift = Ease(phase, 0f, .22f) * (1f - Ease(phase, .77f, .99f));
+            float counterweight = Ease(phase, .19f, .39f) * (1f - Ease(phase, .48f, .69f));
+            float settle = Ease(phase, .69f, .75f) * (1f - Ease(phase, .75f, .83f));
+            position = HipPosition + new Vector3(-.095f - .022f*handlingWeight, .261f - .049f*handlingWeight, .094f - .025f*handlingWeight) * lift
+                + new Vector3(.015f, .012f, .007f) * counterweight + new Vector3(.007f, .012f, -.008f) * settle;
+            rotation = Quaternion.Euler(-6f * lift - 2f * settle, -22f * lift + 2f * counterweight,
+                (-18f - 7f*handlingWeight) * lift - 4f * counterweight + (3f+handlingWeight) * settle);
+            return true;
+        }
+
         public bool TrySourceReloadView(float phase,out Vector3 position,out Quaternion rotation)
         {
             position=HipPosition;rotation=Quaternion.identity;
@@ -436,6 +583,65 @@ namespace Ironfront.UnityPrototype
             prop.SetPositionAndRotation(transform.TransformPoint(supportLocal+supportLocalRotation*offset),
                 transform.rotation*supportLocalRotation*rotationOffset);
         }
+        void PresentLongGunMagazine(bool reloading, float phase)
+        {
+            const float exchange = .46f, seated = .745f;
+            bool returning = reloading && phase >= exchange && phase < seated;
+            bool firstPerson = freshMagazine != null;
+            if (firstPerson)
+            {
+                freshMagazine.gameObject.SetActive(returning);
+                if (!ScopeViewActive)
+                    foreach (var renderer in magazineRenderers) renderer.enabled = !returning;
+            }
+            Magazine.SetLocalPositionAndRotation(magazineHome, magazineRotation);
+            float carry = reloading ? Ease(phase, 0f, .19f) * (1f - Ease(phase, .805f, .99f)) : 0f;
+            RightGrip.localPosition = rightWristHome + new Vector3(.017f, .099f, -.022f) * (carry / VisualScale);
+            Vector3 home = transform.InverseTransformPoint(LeftGrip.parent.TransformPoint(leftHome));
+            supportLocal = home;
+            supportLocalRotation = LeftHandRotation;
+            SupportGrasp = 1f;
+            if (!reloading) return;
+
+            Vector3 low = new Vector3(-.21f-.055f*handlingWeight, -.94f+.105f*handlingWeight, -.13f+.06f*handlingWeight);
+            Vector3 offset = Vector3.zero;
+            float roll = 0f;
+            if (phase < exchange)
+            {
+                float pull = Ease(phase, .17f, .34f);
+                float lower = Ease(phase, .245f + .028f*handlingWeight, exchange);
+                offset = Vector3.Lerp(new Vector3(-.035f, -.23f, -.02f) * pull, low, lower);
+                offset.x -= .046f * Mathf.Sin(lower * Mathf.PI);
+                roll = -11f * lower;
+            }
+            else if (returning)
+            {
+                float rise = Ease(phase, exchange, .66f + .028f*handlingWeight);
+                float seat = Ease(phase, .62f, seated);
+                offset = Vector3.Lerp(low, new Vector3(-.07f, -.225f, .035f), rise) * (1f - seat);
+                offset.x -= .07f * Mathf.Sin(rise * Mathf.PI);
+                roll = Mathf.Lerp(-11f, 7f, rise) * (1f - seat);
+            }
+            // The world rig reuses its LOD-controlled magazine at the hand-off and stays within arm's reach.
+            if (!firstPerson) offset *= .50f;
+            Transform carried = returning && firstPerson ? freshMagazine : Magazine;
+            carried.SetLocalPositionAndRotation(magazineHome + offset, magazineRotation * Quaternion.Euler(roll*.4f, 0f, roll));
+
+            float reach = Ease(phase, .025f, .165f);
+            float release = Ease(phase, .77f, .955f);
+            float contact = reach * (1f - release);
+            Quaternion palm = Quaternion.Inverse(transform.rotation) * carried.rotation
+                * Quaternion.AngleAxis(72f, Vector3.forward) * Quaternion.Euler(10f, 180f, 0f);
+            Vector3 wrist = transform.InverseTransformPoint(carried.TransformPoint(magazineContact))
+                - palm * knucklesFromWrist;
+            supportLocal = Vector3.Lerp(home, wrist, contact);
+            supportLocal += new Vector3(-.075f, -.025f, -.018f) * Mathf.Sin(Mathf.PI * contact);
+            supportLocalRotation = Quaternion.Slerp(LeftHandRotation, palm, contact);
+            float open = Ease(phase, .02f, .085f) * (1f - Ease(phase, .10f, .169f))
+                + Ease(phase, seated, .79f) * (1f - Ease(phase, .86f, .955f));
+            SupportGrasp = 1f - .78f * open;
+        }
+
         void PresentHandReload(bool reloading, float p, float shot, float cycle)
         {
             Vector3 rest = transform.InverseTransformPoint(LeftGrip.parent.TransformPoint(leftHome));

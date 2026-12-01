@@ -158,7 +158,9 @@ namespace Ironfront.UnityPrototype
 
         public PrototypeInfantryClass Role { get; private set; }
         public PrototypeWeaponId WeaponId { get; private set; }
-        public PrototypeWeaponDefinition Weapon => PrototypeInfantryRoles.GetWeapon(WeaponId);
+        public PrototypeWeaponDefinition Weapon { get; private set; }
+        private readonly IF27Attachments carbineAttachments;
+        public IF27Attachments Attachments => WeaponId == PrototypeWeaponId.Carbine ? carbineAttachments : default;
         public int Ammo { get; private set; }
         public int Reserve { get; private set; }
         public int GadgetCharges { get; private set; }
@@ -172,10 +174,12 @@ namespace Ironfront.UnityPrototype
         public PrototypeInfantryKit(PrototypeInfantryClass role)
             : this(role, PrototypeInfantryRoles.DefaultWeapon(role)) { }
 
-        public PrototypeInfantryKit(PrototypeInfantryClass role, PrototypeWeaponId weaponId)
+        public PrototypeInfantryKit(PrototypeInfantryClass role, PrototypeWeaponId weaponId, IF27Attachments attachments = default)
         {
             PrototypeInfantryRoles.DefaultWeapon(role); // Validate role once.
-            PrototypeInfantryRoles.GetWeapon(weaponId);
+            attachments.Validate();
+            carbineAttachments = attachments;
+            Weapon = attachments.Resolve(weaponId);
             Role = role;
             WeaponId = weaponId;
             ResetForSpawn();
@@ -183,7 +187,7 @@ namespace Ironfront.UnityPrototype
 
         public void EquipWeapon(PrototypeWeaponId weaponId)
         {
-            PrototypeInfantryRoles.GetWeapon(weaponId);
+            Weapon = carbineAttachments.Resolve(weaponId);
             WeaponId = weaponId;
             Ammo = Weapon.Magazine;
             Reserve = Weapon.Reserve;

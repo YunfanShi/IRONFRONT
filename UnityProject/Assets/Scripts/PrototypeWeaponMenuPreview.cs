@@ -13,7 +13,7 @@ namespace Ironfront.UnityPrototype
         private readonly GameObject stage;
         private readonly Camera camera;
         private readonly RenderTexture target;
-        private readonly Dictionary<PrototypeWeaponId, Texture2D> cache = new Dictionary<PrototypeWeaponId, Texture2D>();
+        private readonly Dictionary<int, Texture2D> cache = new Dictionary<int, Texture2D>();
         private readonly Dictionary<int, Texture2D> equipmentCache = new Dictionary<int, Texture2D>();
         private readonly Dictionary<Material, Material> remapped = new Dictionary<Material, Material>();
         private readonly List<Material> materials = new List<Material>();
@@ -37,12 +37,13 @@ namespace Ironfront.UnityPrototype
             light.color = new Color(1f, .84f, .63f); light.intensity = 1.45f; light.cullingMask = 1 << Layer;
         }
 
-        public Texture2D Get(PrototypeWeaponId id)
+        public Texture2D Get(PrototypeWeaponId id, IF27Attachments attachments = default)
         {
             if (!Enum.IsDefined(typeof(PrototypeWeaponId), id)) return null;
-            if (cache.TryGetValue(id, out Texture2D image) && image != null) return image;
+            int key = (int)id * 32 + (id == PrototypeWeaponId.Carbine ? attachments.Key : 0);
+            if (cache.TryGetValue(key, out Texture2D image) && image != null) return image;
             if (weapon != null) { weapon.SetActive(false); UnityEngine.Object.Destroy(weapon); }
-            weapon = PrototypeWeaponVisual.Build(stage.transform, id, game);
+            weapon = PrototypeWeaponVisual.Build(stage.transform, id, game, attachments: attachments);
             foreach (LODGroup group in weapon.GetComponentsInChildren<LODGroup>()) group.ForceLOD(0);
             PrototypeMenuPreview.SetLayerRecursively(weapon.transform, Layer);
             foreach (Renderer renderer in weapon.GetComponentsInChildren<Renderer>())
@@ -62,7 +63,7 @@ namespace Ironfront.UnityPrototype
                 image = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false)
                 { name = "Actual " + id + " menu thumbnail", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
                 image.ReadPixels(new Rect(0f, 0f, target.width, target.height), 0, 0); image.Apply();
-                cache.Add(id, image); return image;
+                cache.Add(key, image); return image;
             }
             finally { RenderTexture.active = previous; }
         }

@@ -45,6 +45,10 @@ namespace Ironfront.UnityPrototype.Editor
                 Check(game.Player.Class == PrototypeInfantryClass.Medic,
                     "point deployment applies selected class");
 
+                var squadOptions=PrototypeDeployment.GetLocations(game,game.Player.Team,false);
+                var leader=squadOptions.Find(l=>l.Leader && l.Available);
+                Check(leader.Id!=null && PrototypeDeployment.Remaining(4f,leader)==0f &&
+                    PrototypeDeployment.Remaining(4f,squadOptions[0])==4f,"only a safe squad leader accelerates deployment");
                 string squad = FirstAvailable(game, "squad");
                 DeployAfterDeath(game, squad, PrototypeInfantryClass.Recon);
                 Check(game.Player.Class == PrototypeInfantryClass.Recon,

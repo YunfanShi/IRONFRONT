@@ -38,6 +38,24 @@ function cleanScoreboard(value) {
     return {version:1,rows};
 }
 
+function cleanGroundHits(value) {
+    if (!Array.isArray(value) || value.length > 24) return null;
+    const hits = [];
+    for (const hit of value) {
+        if (!hit || !Number.isSafeInteger(hit.seq) || hit.seq <= 0 || hit.seq > 2147483647 ||
+            !Number.isInteger(hit.finish) || hit.finish < 0 || hit.finish > 10 ||
+            !finite(hit.size) || hit.size <= 0 || hit.size > 2 ||
+            !finite(hit.age) || hit.age < 0 || hit.age > .34 ||
+            !finite(hit.seed) || hit.seed < 0 || hit.seed > 1 || !hit.point || !hit.turn) continue;
+        const {x,y,z} = hit.point, q = hit.turn;
+        if (![x,y,z].every(v => finite(v) && Math.abs(v) < 2048) ||
+            ![q.x,q.y,q.z,q.w].every(finite) || Math.abs(Math.hypot(q.x,q.y,q.z,q.w)-1) > .01) continue;
+        hits.push({seq:hit.seq,finish:hit.finish,size:hit.size,seed:hit.seed,age:hit.age,
+            point:{x,y,z}, turn:{x:q.x,y:q.y,z:q.z,w:q.w}});
+    }
+    return hits.length ? hits : null;
+}
+
 function createUnityRooms(server) {
     const rooms = new Map();
     const wss = new WebSocketServer({ noServer: true, maxPayload: 65536 });
@@ -190,6 +208,8 @@ function createUnityRooms(server) {
                 if (host) send(host.ws, { type:'peerInput', id:c.id, input:{ seq:c.lastSeq,
                     forward:clamp(m.forward,-1,1), side:clamp(m.side,-1,1), yaw:clamp(m.yaw,-3600,3600),
                     pitch:clamp(m.pitch,-89,89), sprint:m.sprint===true,
+                    lean:m.lean===-1 || m.lean===1 ? m.lean : 0,
+                    climb:m.climb===-1 || m.climb===1 ? m.climb : 0, brake:m.brake===true,
                     slide:m.slide===true, aim:m.aim===true, crouch:m.crouch===true, prone:m.prone===true,
                     fire:m.fire===true, callRescue:m.callRescue===true,
                     giveUp:m.giveUp===true } });
@@ -198,11 +218,28 @@ function createUnityRooms(server) {
             case 'deploy': {
                 if (room.phase !== 'battle' || room.paused || c.host ||
                     typeof m.location !== 'string' ||
-                    !/^(BASE|[A-E]|SQUAD-[0-9]{1,3})$/.test(m.location) ||
-                    now-(c.lastDeployAt||0) < 200) return;
-                c.lastDeployAt=now;
+                    !/^(BASE|BEACON|SQUAD|MARK|CLEAR|EXIT|GADGET|THROW|PRIMARY|SECONDARY|WITHDRAW|[A-E]|(?:ALLY|RALLY|SQUAD)-[0-9]{1,3}|VEHICLE-[0-9]{1,2}-[0-3])$/.test(m.location) ||
+                    m.location.length>20) return;
+                const category={SQUAD:'squad',MARK:'mark',CLEAR:'mark',PRIMARY:'weapon',SECONDARY:'weapon',
+                    THROW:'throw',GADGET:'gadget',EXIT:'exit',WITHDRAW:'withdraw'}[m.location] || 'spawn';
+                c.orders ??= Object.create(null);
+                if (now-(c.orders[category]||0)<200) return;
+                c.orders[category]=now;
                 const host=[...room.clients.values()].find(member=>member.host);
-                if (host) send(host.ws,{type:'peerDeploy',id:c.id,location:m.location});
+                if (!host) return;
+                const request={type:'peerDeploy',id:c.id,location:m.location};
+                if (m.location==='MARK') {
+                    if (!finite(m.x) || !finite(m.z)) return;
+                    request.x=clamp(m.x,-424,424); request.z=clamp(m.z,-424,424);
+                }
+                if (m.location==='SQUAD' && Number.isInteger(m.squad)) request.squad=clamp(m.squad,0,31);
+                if (m.kit && typeof m.kit==='object') {
+                    const slot=(value,max)=>Number.isInteger(value)&&value>=0&&value<=max ? value : 0;
+                    const a=m.kit.carbine||{};
+                    request.kit={role:slot(m.kit.role,3),primary:slot(m.kit.primary,6),secondary:6,
+                        throwable:slot(m.kit.throwable,1),carbine:{optic:slot(a.optic,1),grip:slot(a.grip,2),magazine:slot(a.magazine,2)}};
+                }
+                send(host.ws,request);
                 return;
             }
             case 'downed': {
@@ -227,7 +264,22 @@ function createUnityRooms(server) {
                     points:m.points,blueTickets:clamp(m.blueTickets,0,100000),redTickets:clamp(m.redTickets,0,100000)};
                 const scoreboard=cleanScoreboard(m.scoreboard);
                 if (scoreboard) snapshot.scoreboard=scoreboard;
-                for (const [peerWs, peer] of room.clients) if (!peer.host) send(peerWs,snapshot);
+                const hits = cleanGroundHits(m.groundHits);
+                if (hits) snapshot.groundHits = hits;
+                for (const [peerWs, peer] of room.clients) {
+                    if (peer.host) continue;
+                    const own=snapshot.players.find(actor=>actor && actor.id===peer.id);
+                    const players=snapshot.players.map(actor=>{
+                        if (!actor?.operations || actor.id===peer.id) return actor;
+                        const {deployChoices, ...visible}=actor;
+                        if (actor.team!==peer.team || !own || actor.squad!==own.squad) {
+                            visible.marked=false; visible.mx=0; visible.mz=0;
+                            visible.beacon=false; visible.bx=0; visible.bz=0;
+                        }
+                        return visible;
+                    });
+                    send(peerWs,{...snapshot,players});
+                }
                 return;
             }
             default: return; // In particular, client supplied roles, room state, and peerInput are ignored.

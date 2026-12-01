@@ -232,7 +232,7 @@ namespace Ironfront.UnityPrototype
                 QueryTriggerInteraction.Ignore))
             {
                 if (!collider.enabled || !collider.gameObject.activeInHierarchy) continue;
-                if (collider.gameObject.name == "Terrain 720 m") continue;
+                if (collider.gameObject.name == PrototypeLayout.TerrainName) continue;
                 // Expired wrecks and ballistic shells do not block delivery.
                 IPrototypeVehicle vehicle = PrototypeVehicleHit.Find(collider);
                 if (vehicle != null && !vehicle.Alive) continue;

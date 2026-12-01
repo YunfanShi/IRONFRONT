@@ -15,6 +15,7 @@ namespace Ironfront.UnityPrototype.Editor
         private static readonly string[] RequiredScripts =
         {
             "PrototypeRuntime.cs",
+            "PrototypeOpeningBriefing.cs",
             "PrototypeMusicDirector.cs",
             "PrototypeBotRoster.cs",
             "PrototypeScoreSystem.cs",
@@ -93,7 +94,8 @@ namespace Ironfront.UnityPrototype.Editor
                 string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
                 SyncBundleVersion(projectRoot);
                 string outputPath = Path.Combine(projectRoot, "Builds",
-                    versioned ? "macOS-" + PlayerSettings.bundleVersion : "macOS", "IRONFRONT.app");
+                    versioned ? "macOS-" + PlayerSettings.bundleVersion : "macOS",
+                    versioned ? "IRONFRONT-" + PlayerSettings.bundleVersion + ".app" : "IRONFRONT.app");
                 Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
 
                 Debug.Log("IRONFRONT macOS build starting. Output: " + outputPath);
@@ -149,6 +151,9 @@ namespace Ironfront.UnityPrototype.Editor
             if (package == null || string.IsNullOrWhiteSpace(package.version))
                 throw new InvalidOperationException("package.json has no release version.");
             if (PlayerSettings.bundleVersion == package.version) return;
+            // A fourth component identifies a Unity-only revision of the current release.
+            if (Version.TryParse(PlayerSettings.bundleVersion, out var local) &&
+                local.Revision >= 0 && local.ToString(3) == package.version) return;
             PlayerSettings.bundleVersion = package.version;
             Debug.Log("IRONFRONT macOS bundle version: " + package.version);
         }
@@ -207,6 +212,13 @@ namespace Ironfront.UnityPrototype.Editor
                 string path = "Assets/Resources/Audio/VehicleImpacts/" + impact + ".wav";
                 if (AssetDatabase.LoadAssetAtPath<AudioClip>(path) == null)
                     throw new InvalidOperationException("Required vehicle impact sound is missing: " + path);
+            }
+            foreach (var take in new[] { "A-Attack", "A-Defend" })
+            {
+                string path = "Assets/Resources/Audio/Briefing/" + take + ".wav";
+                var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+                if (clip == null || clip.length < 4f)
+                    throw new InvalidOperationException("Missing or incomplete deployment radio take: " + path);
             }
             Shader smokeShader = AssetDatabase.LoadAssetAtPath<Shader>(
                 "Assets/Resources/Effects/PrototypeSmoke.shader");

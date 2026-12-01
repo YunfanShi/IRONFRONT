@@ -60,7 +60,20 @@ namespace Ironfront.UnityPrototype.Editor
                     "gravity lowers both bullet and shell trajectories");
                 Check(shell.transform.position.z > pistol.transform.position.z + elapsed * 5f,
                     "projectiles advance according to muzzle velocity");
-                Debug.Log("IRONFRONT ballistics smoke PASS: travel, drop, speed, swept impact");
+                bool foundShellStreak = false;
+                foreach (var line in UnityEngine.Object.FindObjectsByType<LineRenderer>())
+                {
+                    if (!line.enabled || !line.useWorldSpace || line.positionCount < 2) continue;
+                    Vector3 head = line.GetPosition(line.positionCount - 1);
+                    Check(Vector3.Distance(head, pistol.transform.position) > .002f,
+                        "ordinary sidearm rounds do not draw a flight line");
+                    if (Vector3.Distance(head, shell.transform.position) > .002f) continue;
+                    Check(line.positionCount == 2 && Vector3.Distance(head,line.GetPosition(0)) < 1.4f,
+                        "a shell carries only a short moving streak");
+                    foundShellStreak = true;
+                }
+                Check(foundShellStreak, "in-flight shell has visible feedback");
+                Debug.Log("IRONFRONT ballistics smoke PASS: travel, drop, speed, swept impact and bounded streaks");
             }
             catch (Exception exception)
             {

@@ -92,3 +92,11 @@
 .short-panel.loadout-view .loadout-role-description, .short-panel.loadout-view .loadout-role-weapons { font-size: 11px; }
 .short-panel.loadout-view .loadout-role-symbol { width: 45px; height: 48px; margin-right: 14px; }
 .short-panel.loadout-view .loadout-workbench { height: 128px; }
+.edit-if27 { height: 32px; margin-top: 8px; color: rgb(245,200,116); background-color: rgb(44,49,47); }
+.gunsmith-preview { height: 145px; }
+.gunsmith-row { flex-direction: row; align-items: center; height: 32px; }
+.gunsmith-row > Label { width: 49px; color: rgb(207,205,192); }
+.gunsmith-choice { flex-grow: 1; flex-basis: 0; height: 27px; color: rgb(222,224,214); background-color: rgb(42,50,51); border-width: 1px; border-color: rgb(76,85,83); }
+.gunsmith-choice.selected { color: rgb(249,205,132); border-color: rgb(210,158,77); background-color: rgb(69,60,43); }
+.gunsmith-effects { margin-top: 6px; white-space: normal; color: rgb(221,221,207); font-size: 13px; }
+.compact .gunsmith-preview { height: 96px; }

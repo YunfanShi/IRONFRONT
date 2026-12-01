@@ -55,6 +55,9 @@ namespace Ironfront.UnityPrototype
             else if (slide.StandExit && !slide.ForcedExit)
                 f = SampleSlide(2, slide.Recovery);
             else f = SampleSlide(1, 1f);
+            // Preserve the sampled pose at interruption; bring the feet back underneath
+            // before lifting the hips. A wall stop keeps its contact position.
+            float gather = slide.Recovering && (!slide.StandExit || slide.ForcedExit) ? slide.Recovery : 0f;
 
             float yaw = Mathf.Atan2(slide.Direction.x, slide.Direction.z) * Mathf.Rad2Deg;
             slideFrameRotation = model.transform.rotation * Quaternion.Euler(0f,
@@ -95,12 +98,28 @@ namespace Ironfront.UnityPrototype
             // Blending rotations alone can swing an ankle through the floor.
             // Keep the source knee direction but solve the final blended legs
             // to reachable boot contacts, without lifting the seated pelvis.
-            CorrectSlideBoot(leftLeg, leftKnee, leftFoot);
-            CorrectSlideBoot(rightLeg, rightKnee, rightFoot);
+            if (gather > 0f)
+            {
+                GatherSlideLeg(leftLeg,leftKnee,leftFoot,-1f, Ramp(0f,.65f,gather)*(1f-gather));
+                GatherSlideLeg(rightLeg,rightKnee,rightFoot,1f, Ramp(.12f,.82f,gather)*(1f-gather));
+            }
+            CorrectBootClearance(leftLeg, leftKnee, leftFoot);
+            CorrectBootClearance(rightLeg, rightKnee, rightFoot);
             if (artRig != null) artRig.SupportHandWeight = 0f;
         }
 
-        private void CorrectSlideBoot(Transform thigh, Transform knee, Transform foot)
+        private void GatherSlideLeg(Transform thigh, Transform knee, Transform foot, float side, float weight)
+        {
+            var basis = model.transform;
+            Vector3 target = basis.InverseTransformPoint(foot.position);
+            Vector3 beneath = basis.InverseTransformPoint(pelvis.position) + new Vector3(side*.19f,0f,.04f);
+            beneath.y = FootHeight + .035f;
+            Quaternion rotation = foot.rotation;
+            PoseLegToTarget(thigh,knee,foot,Vector3.Lerp(target,beneath,weight),Vector3.forward,-1f);
+            foot.rotation = Quaternion.Slerp(rotation,basis.rotation,weight);
+        }
+
+        private void CorrectBootClearance(Transform thigh, Transform knee, Transform foot)
         {
             float lift = SlideBootClearance(foot);
             if (lift <= 0f) return;

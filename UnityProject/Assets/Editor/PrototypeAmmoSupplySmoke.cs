@@ -113,7 +113,7 @@ namespace Ironfront.UnityPrototype.Editor
                 foreach (PrototypeAmmoSupplyPoint station in supplies.Points)
                 {
                     Check(station.Alive && !station.IsDeployable && !PrototypeLayout.Collides(station.MapPosition, .9f) &&
-                        station.transform.Find("Fixed cabinet protective roof") != null,
+                        station.transform.Find("SupplyDock") != null,
                         "fixed stations use safe, reachable fortified cabinet models");
                     station.TakeDamage(10000f);
                     Check(station.Alive && station.Health == PrototypeAmmoSupplyPoint.MaxHealth,
@@ -127,7 +127,8 @@ namespace Ironfront.UnityPrototype.Editor
                 PrototypeInfantryKit firstKit = player.Kit;
                 firstKit.ApplyNetworkAmmo(firstKit.Weapon.Magazine - 3, firstKit.Weapon.Reserve - 20);
                 Set(player, "throwableCount", 1); Set(player, "rocketCount", 1); Set(player, "antiAirMissileCount", 1);
-                Invoke(player, "UseSupport");
+                Check(player.TryUseSupport(), "X starts the supply-pack action");
+                player.TickTacticalAction(2.3f);
                 Check(firstKit.Reserve == firstKit.Weapon.Reserve && firstKit.Ammo == firstKit.Weapon.Magazine - 3 &&
                     player.ThrowableCount == 1 && player.RocketCount == 1 && player.AntiAirMissileCount == 1 &&
                     firstKit.GadgetCharges == 1, "X ammo pack refills ordinary reserve only, without explosives");
@@ -176,7 +177,7 @@ namespace Ironfront.UnityPrototype.Editor
                     supplies.DeployReadyIn(player) > 89f, "support deploys one real neutral crate with 90-second cooldown");
                 PrototypeAmmoSupplyPoint first = LatestOwned(supplies, player);
                 Check(first != null && first.Alive && first.Health == 120f &&
-                    first.GetComponent<BoxCollider>().enabled && first.transform.Find("Neutral ammunition case") != null,
+                    first.GetComponent<BoxCollider>().enabled && first.transform.Find("TransitCase") != null,
                     "placed crate has a visible modeled 120 HP collision hull");
                 Check(!supplies.TryDeployCrate(player, out _) && supplies.OwnedCount(player) == 1,
                     "repeated placement during cooldown adds no box");

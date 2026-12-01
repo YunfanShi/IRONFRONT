@@ -23,10 +23,10 @@
         </ui:VisualElement>
         <ui:VisualElement name="page-operations" class="page panel-page operations-page hidden">
             <ui:Label text="作战" class="page-title" /><ui:Button name="operation-back" text="← 返回大厅" class="operation-back" />
-            <ui:VisualElement class="map-card selected"><ui:Image name="map-thumb" class="map-thumb" /><ui:Label text="工业前线" class="map-name" /><ui:Label text="720 × 720 · 五据点" class="map-meta" /></ui:VisualElement>
+            <ui:VisualElement class="map-card selected"><ui:Image name="map-thumb" class="map-thumb" /><ui:Label text="工业前线" class="map-name" /><ui:Label text="灰岭铁路联运区 · 848 × 848 m · 五据点" class="map-meta" /></ui:VisualElement>
             <ui:Label text="模式" class="section-label" />
             <ui:VisualElement class="mode-row"><ui:VisualElement name="mode-conquest" class="mode-card selected"><ui:Label text="征服" class="mode-name" /><ui:Label text="争夺据点，耗尽敌方兵力" class="body-text" /></ui:VisualElement><ui:VisualElement name="mode-breakthrough" class="mode-card"><ui:Label text="攻防" class="mode-name" /><ui:Label text="蓝方依次夺取 A–E" class="body-text" /></ui:VisualElement></ui:VisualElement>
-            <ui:Label text="战局人数" class="section-label" /><ui:Button name="size-8v8" text="8v8 · 蓝方 1 玩家 + 7 AI / 红方 8 AI" class="team-size-button" />
+            <ui:Label text="部署设置" class="section-label" /><ui:VisualElement class="deployment-options"><ui:Button name="size-8v8" text="8v8 · 蓝方 1 玩家 + 7 AI / 红方 8 AI" class="team-size-button" /><ui:Button name="spawn-view" text="出生视角 · 第三人称" class="team-size-button" /></ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="page-loadout" class="page loadout-page hidden" picking-mode="Ignore">
             <ui:VisualElement name="class-rail" class="class-rail" picking-mode="Ignore">
@@ -95,6 +95,13 @@
                 <ui:Label name="gadget-info" text="X 弹药包 · 6 中立补给箱" class="gadget-info hidden" />
                 <ui:VisualElement name="weapon-stats" class="equipment-card"><ui:Label name="stat-heading" text="主武器" class="hidden" /><ui:Label name="weapon-name" text="IF-27 卡宾枪" class="hidden" /><ui:VisualElement class="stats-row"><ui:VisualElement class="stat"><ui:Label text="伤害" class="stat-caption" /><ui:Label name="stat-damage" text="31" class="stat-value" /></ui:VisualElement><ui:VisualElement class="stat"><ui:Label text="射速 RPM" class="stat-caption" /><ui:Label name="stat-rate" text="571" class="stat-value" /></ui:VisualElement><ui:VisualElement class="stat"><ui:Label text="弹匣" class="stat-caption" /><ui:Label name="stat-magazine" text="30" class="stat-value" /></ui:VisualElement><ui:VisualElement class="stat"><ui:Label text="射程" class="stat-caption" /><ui:Label name="stat-range" text="92m" class="stat-value" /></ui:VisualElement></ui:VisualElement></ui:VisualElement>
 
+                    <ui:VisualElement name="gunsmith" class="hidden">
+                        <ui:Image name="gunsmith-preview" class="gunsmith-preview" />
+                        <ui:VisualElement name="gunsmith-rows" />
+                        <ui:Label name="gunsmith-effects" class="gunsmith-effects" />
+                        <ui:Button name="gunsmith-apply" text="应用改装" class="loadout-picker-done" />
+                    </ui:VisualElement>
+                    <ui:Button name="edit-if27" text="改装 IF-27" class="edit-if27" />
                     <ui:Button name="loadout-picker-done" text="完成选择  →" class="loadout-picker-done"/>
                 </ui:VisualElement>
             </ui:VisualElement>
@@ -104,7 +111,7 @@
             <ui:VisualElement class="settings-card music-card"><ui:Label text="背景音乐" class="mode-name" /><ui:Slider name="music-slider" low-value="0" high-value="1" value="0.55" /><ui:Label name="music-value" text="55%" class="body-text" /></ui:VisualElement>
             <ui:VisualElement class="settings-card sensitivity-card"><ui:Label text="鼠标灵敏度" class="mode-name" /><ui:Slider name="sensitivity-slider" low-value="0.5" high-value="5" value="2.2" /><ui:Label name="sensitivity-value" text="2.2" class="body-text" /></ui:VisualElement>
             <ui:VisualElement class="settings-card crosshair-card"><ui:Label text="准星大小" class="mode-name" /><ui:Slider name="crosshair-slider" low-value="0.5" high-value="2" value="1" /><ui:Label name="crosshair-value" text="100%" class="body-text" /><ui:VisualElement name="crosshair-preview" class="crosshair-preview" picking-mode="Ignore" /></ui:VisualElement>
-            <ui:VisualElement class="settings-card controls-card"><ui:Label text="操作" class="mode-name" /><ui:Label text="WASD 移动 · 1/2 切枪 · 3 手雷 · 4 火箭筒 · 5 防空 · Y 积分榜&#10;右键瞄准 · T 倍率 · P 发射 · 6 弹药箱 · E 补给 · B 支援 · Esc 暂停" class="control-text" /></ui:VisualElement>
+            <ui:VisualElement class="settings-card controls-card"><ui:Label text="操作" class="mode-name" /><ui:Label text="WASD 移动 · 按住 Q/E 左右探头 · 1/2 切枪 · 3 手雷 · 4 火箭筒 · 5 防空 · Y 积分榜&#10;右键瞄准 · T 倍率 · P 发射 · 6 弹药箱 · 轻按 E 交互 · B 支援 · Esc 暂停" class="control-text" /></ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement class="operator-caption"><ui:Label name="operator-title" text="ASSAULT" class="eyebrow" /><ui:Label name="operator-class" text="突击兵" class="body-text" /><ui:Label name="preview-equipment" text="展示主武器" class="preview-equipment" /></ui:VisualElement>
         <ui:VisualElement name="identity-card" class="identity-card"><ui:VisualElement name="calling-card" class="calling-card" picking-mode="Ignore" /><ui:VisualElement class="identity-badge"><ui:Label text="IF" class="identity-mark legacy-identity" /><ui:Image name="player-avatar" class="player-avatar" picking-mode="Ignore" /></ui:VisualElement><ui:VisualElement class="name-area"><ui:TextField name="player-name" max-length="20" /><ui:Label name="squad-class" text="突击兵" class="identity-role" /></ui:VisualElement></ui:VisualElement>

@@ -13,6 +13,7 @@ namespace Ironfront.UnityPrototype
         float Health { get; }
         float Speed { get; }
         Vector2 MapPosition { get; }
+        BoxCollider Hull { get; }
         Transform VehicleTransform { get; }
         PrototypePlayer Driver { get; }
         PrototypePlayer Occupant { get; }

@@ -146,16 +146,9 @@ namespace Ironfront.UnityPrototype
         }
 
         public static void Muzzle(PrototypeRuntime game, Vector3 point,
-            Vector3 direction, float size)
+            Vector3 direction, float size, Transform socket = null)
         {
-            SpawnPulse("Muzzle flash", point + direction.normalized * .16f,
-                game.LampMaterial, size * .18f, size, .11f, direction.normalized * 2f);
-        }
-
-        public static void Impact(PrototypeRuntime game, Vector3 point)
-        {
-            SpawnPulse("Impact sparks", point, game.LampMaterial,
-                .06f, .36f, .16f, Vector3.up * .8f);
+            game.MuzzleFlashes.Show(point, direction, size, socket);
         }
 
         public static bool VehicleImpact(PrototypeRuntime game, IPrototypeVehicle vehicle,
@@ -166,26 +159,7 @@ namespace Ironfront.UnityPrototype
             float radius, PrototypeCombatSound sound)
         {
             PlayAt(center, sound);
-            SpawnPulse("Blast core", center, game.LampMaterial,
-                .3f, radius * .62f, .34f, Vector3.zero);
-            for (int i = 0; i < 12; i++)
-            {
-                float angle = i * Mathf.PI / 6f;
-                Vector3 outward = new Vector3(Mathf.Cos(angle), .16f + (i % 3) * .15f,
-                    Mathf.Sin(angle));
-                SpawnPulse("Blast debris", center + Vector3.up * .2f,
-                    i % 3 == 0 ? game.GunMaterial : game.LampMaterial,
-                    .09f, i % 3 == 0 ? .65f : .28f,
-                    i % 3 == 0 ? 1.15f : .52f, outward * radius * 1.35f);
-            }
-            var lightObject = new GameObject("Blast light");
-            lightObject.transform.position = center;
-            Light light = lightObject.AddComponent<Light>();
-            light.color = new Color(1f, .56f, .22f);
-            light.range = radius * 2f;
-            light.intensity = 4f;
-            lightObject.AddComponent<PrototypePulseVisual>().Initialize(
-                Vector3.one, Vector3.one, .35f, Vector3.zero, light);
+            game.Blasts.Show(center, radius);
         }
 
         public static void Smoke(PrototypeRuntime game, Vector3 center)

@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace Ironfront.UnityPrototype
 {
     // A deliberately small playable slice. The browser game remains the parity reference.
-    public sealed class PrototypeRuntime : MonoBehaviour
+    public sealed partial class PrototypeRuntime : MonoBehaviour
     {
         private readonly Dictionary<PrototypeCapturePoint, Renderer> markers =
             new Dictionary<PrototypeCapturePoint, Renderer>();
@@ -15,7 +15,11 @@ namespace Ironfront.UnityPrototype
         private Material markerRed;
         private Material blueTracer;
         private Material redTracer;
-        private PrototypeTracerPool tracerPool;
+        internal PrototypeTracerPool Tracers { get; private set; }
+        internal PrototypeBlastPool Blasts { get; private set; }
+        internal PrototypeGroundImpactPool GroundImpacts { get; private set; }
+        internal MeshCollider TerrainCollider { get; private set; }
+        public PrototypeMuzzleFlashPool MuzzleFlashes { get; private set; }
         private PrototypeLanClient lan;
         private readonly PrototypeRoomMenu roomMenu = new PrototypeRoomMenu();
         private readonly Dictionary<int, float> lastRemoteInputAt = new Dictionary<int, float>();
@@ -34,6 +38,12 @@ namespace Ironfront.UnityPrototype
         public PrototypePlayer Player { get; private set; }
         public PrototypeCommander BlueCommander { get; private set; }
         public PrototypeCommander RedCommander { get; private set; }
+        private PrototypeOpeningBriefing briefing;
+        private bool showBattleDetails;
+        private float taskEmphasisUntil;
+        private PrototypeCapturePoint markedObjective;
+        private Vector3 markedLandmark;
+        internal bool BriefingActive => briefing != null;
         public bool MatchStarted { get; private set; }
         public int SoloTeamSize { get; private set; }
         public bool PauseOpen { get; private set; }
@@ -111,7 +121,7 @@ namespace Ironfront.UnityPrototype
             Navigation = new PrototypeNavigation();
             BlueCommander = new PrototypeCommander(PrototypeTeam.Blue);
             RedCommander = new PrototypeCommander(PrototypeTeam.Red);
-            groundMaterial = MakeMaterial(new Color(0.35f, 0.43f, 0.31f));
+            groundMaterial = Resources.Load<Material>("GreyRidge/ValleyGround");
             BlueMaterial = MakeMaterial(new Color(0.31f, 0.42f, 0.44f));
             RedMaterial = MakeMaterial(new Color(0.46f, 0.35f, 0.32f));
             GunMaterial = MakeMaterial(new Color(0.12f, 0.15f, 0.16f));
@@ -133,11 +143,15 @@ namespace Ironfront.UnityPrototype
             blueTracer = MakeMaterial(new Color(0.62f, 0.88f, 1f), true);
             redTracer = MakeMaterial(new Color(1f, 0.64f, 0.48f), true);
 
-            tracerPool = gameObject.AddComponent<PrototypeTracerPool>();
+            Tracers = gameObject.AddComponent<PrototypeTracerPool>();
+            Blasts = gameObject.AddComponent<PrototypeBlastPool>();
+            GroundImpacts = gameObject.AddComponent<PrototypeGroundImpactPool>();
+            MuzzleFlashes = gameObject.AddComponent<PrototypeMuzzleFlashPool>();
 
             RenderSettings.fog = true;
-            RenderSettings.fogColor = new Color(0.58f, 0.69f, 0.72f);
-            RenderSettings.fogDensity = 0.0027f;
+            RenderSettings.fogColor = new Color(.71f, .74f, .73f);
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogDensity = .00185f;
             BuildGround();
             BuildStructures();
             BuildWorldVisual();
@@ -191,7 +205,7 @@ namespace Ironfront.UnityPrototype
 
         private void BuildGround()
         {
-            const int segments = 90;
+            const int segments = PrototypeLayout.MapSize / 4;
             const float size = PrototypeLayout.MapSize;
             var vertices = new Vector3[(segments + 1) * (segments + 1)];
             var uv = new Vector2[vertices.Length];
@@ -203,7 +217,7 @@ namespace Ironfront.UnityPrototype
                     float worldZ = z * size / segments - size / 2f;
                     int index = z * (segments + 1) + x;
                     vertices[index] = new Vector3(worldX, PrototypeLayout.HeightAt(worldX, worldZ), worldZ);
-                    uv[index] = new Vector2(x / 8f, z / 8f);
+                    uv[index] = new Vector2(x / (float)segments, z / (float)segments);
                 }
             int triangle = 0;
             for (int z = 0; z < segments; z++)
@@ -221,11 +235,22 @@ namespace Ironfront.UnityPrototype
             mesh.uv = uv;
             mesh.triangles = triangles;
             mesh.RecalculateNormals();
-            var terrain = new GameObject("Terrain 720 m");
+            var terrain = new GameObject(PrototypeLayout.TerrainName);
             terrain.transform.SetParent(transform);
             terrain.AddComponent<MeshFilter>().sharedMesh = mesh;
             terrain.AddComponent<MeshRenderer>().sharedMaterial = groundMaterial;
-            terrain.AddComponent<MeshCollider>().sharedMesh = mesh;
+            TerrainCollider = terrain.AddComponent<MeshCollider>();
+            TerrainCollider.sharedMesh = mesh;
+            // Stop ground characters at the terrain seam, including on the downhill side.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var eastWest = terrain.AddComponent<BoxCollider>();
+                eastWest.center = new Vector3(side * (size / 2f + 1f), 16f, 0);
+                eastWest.size = new Vector3(2f, 40f, size);
+                var northSouth = terrain.AddComponent<BoxCollider>();
+                northSouth.center = new Vector3(0, 16f, side * (size / 2f + 1f));
+                northSouth.size = new Vector3(size, 40f, 2f);
+            }
         }
 
         private void BuildStructures()
@@ -245,9 +270,9 @@ namespace Ironfront.UnityPrototype
 
         private void BuildWorldVisual()
         {
-            var details = new GameObject("Browser-map architecture and roads");
+            var details = new GameObject("Grey Ridge railway district");
             details.transform.SetParent(transform, false);
-            details.AddComponent<PrototypeWorldVisual>().Initialize();
+            details.AddComponent<PrototypeWorldVisual>().Initialize(GroundImpacts.Surfaces);
         }
 
         private void BuildMarkers()
@@ -455,15 +480,30 @@ namespace Ironfront.UnityPrototype
         {
             BotDownFeed.Expire(Time.time);
             Music?.Tick(Match, Player == null ? PrototypeTeam.Blue : Player.Team,
-                MatchStarted, Time.unscaledDeltaTime, MusicTicketLimit);
+                MatchStarted || BriefingActive, Time.unscaledDeltaTime, MusicTicketLimit);
             if (Match == null || Player == null) return;
+            if (briefing != null)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape)) ReturnToLobby();
+                else if (briefing.Tick()) FinishBriefing();
+                return;
+            }
+            if (!MatchStarted && !roomMenuOpen && !networkModeActive && Frontend.IsOpen &&
+                Input.GetKeyDown(KeyCode.F8))
+            {
+                StartDefenderPreview();
+                return;
+            }
+            if (MatchStarted && !PauseOpen && !ScoreboardOpen && !SupportMenuOpen &&
+                !Frontend.IsOpen && Input.GetKeyDown(KeyCode.Tab)) showBattleDetails = !showBattleDetails;
             lan?.Poll();
             if (SupportMenuOpen && (!Player.Alive || Match.Winner.HasValue ||
                 Player.CurrentVehicle != null || Frontend.IsOpen)) SetSupportMenu(false);
             if (!MatchStarted && ScoreboardOpen) SetScoreboard(false);
             if (MatchStarted && Input.GetKeyDown(KeyCode.Escape))
             {
-                if (ScoreboardOpen) SetScoreboard(false);
+                if (Frontend.EditingDeploymentKit) Frontend.CancelDeploymentKit();
+                else if (ScoreboardOpen) SetScoreboard(false);
                 else if (SupportMenuOpen) SetSupportMenu(false);
                 else SetPause(!PauseOpen);
             }
@@ -546,9 +586,43 @@ namespace Ironfront.UnityPrototype
             }
         }
 
+        private void StartDefenderPreview()
+        {
+            Frontend.Close();
+            Match.ConfigureSolo(PrototypeGameMode.Breakthrough);
+            StartBriefing(PrototypeTeam.Red, true);
+        }
+
+        private void StartBriefing(PrototypeTeam team, bool preview)
+        {
+            briefing = new PrototypeOpeningBriefing(Player.ViewCamera, Match.ActiveObjective.Definition, team, preview);
+            Player.ApplyPerspectiveVisibility();
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+
+        private void FinishBriefing()
+        {
+            if (briefing == null) return;
+            bool preview = briefing.Preview;
+            ClearBriefing();
+            if (preview) ReturnToLobby();
+            else
+            {
+                BeginBattle();
+                Player.ApplyPerspectiveVisibility();
+            }
+        }
+
+        private void ClearBriefing()
+        {
+            briefing?.Close();
+            briefing = null;
+        }
+
         public void BeginBattle()
         {
-            if (MatchStarted || Match == null || Player == null) return;
+            if (MatchStarted || BriefingActive || Match == null || Player == null) return;
             Support?.Reset();
             Scores?.Reset();
             Scoreboard?.Reset();
@@ -559,6 +633,7 @@ namespace Ironfront.UnityPrototype
             HitFeedback?.Reset();
             DamageFeedback?.Clear();
             MatchStarted = true;
+            taskEmphasisUntil = Time.time + 3.2f;
             // One existing hostile aircraft gives solo engineers a real SAM
             // target. Keep the lobby parked and the LAN fleet unchanged.
             if (!networkModeActive)
@@ -592,6 +667,7 @@ namespace Ironfront.UnityPrototype
 
         private void SetPause(bool open)
         {
+            Frontend?.ResetPauseOrder();
             if (open && ScoreboardOpen) SetScoreboard(false);
             if (open && SupportMenuOpen) SetSupportMenu(false);
             PauseOpen = open;
@@ -628,6 +704,8 @@ namespace Ironfront.UnityPrototype
 
         private void ReturnToLobby()
         {
+            ownDeploymentState=null; squadMarks.Clear(); DeploymentSquad=0; lastRefused=0;
+            ClearBriefing();
             SetScoreboard(false);
             SetPause(false);
             Time.timeScale = 1f;
@@ -715,6 +793,8 @@ namespace Ironfront.UnityPrototype
             try
             {
                 await lan.JoinRoom(roomMenu.Address, roomMenu.JoinCode, Frontend.PlayerName);
+                lastAppliedTick = -1;
+                GroundImpacts.ResetReplica();
                 networkModeActive = true;
                 roomStatus = "Connected. Choose your team and press READY.";
             }
@@ -783,8 +863,9 @@ namespace Ironfront.UnityPrototype
                             if (input.callRescue) remote.RequestRescue();
                             if (input.giveUp) remote.GiveUp(dt);
                         }
+                        if (remote.Vehicle != null) remote.Vehicle.ApplyRemoteControls(remote,input,dt);
                         remote.ApplyInput(input.forward, input.side, input.yaw,
-                            input.pitch, input.sprint, input.fire, dt, input.slide, input.aim, input.crouch, input.prone);
+                            input.pitch, input.sprint, input.fire, dt, input.slide, input.aim, input.crouch, input.prone, input.lean);
                         break;
                     }
             }
@@ -795,7 +876,15 @@ namespace Ironfront.UnityPrototype
                 foreach (PrototypeRemotePlayer remote in RemotePlayers)
                     if (remote.Id == request.id && remote.IsConnected)
                     {
-                        remote.TryDeploy(request.location);
+                        if (request.location == "SQUAD") remote.JoinSquad(request.squad);
+                        else if (request.location == "MARK" || request.location == "CLEAR")
+                            SetSquadMark(remote.Team, remote.DeploymentSquad, request.location == "MARK" ? new Vector2(request.x, request.z) : (Vector2?)null);
+                        else if (request.location == "EXIT") remote.LeaveSeat();
+                        else if (request.location == "GADGET") remote.UseGadget();
+                        else if (request.location == "THROW") remote.Throw();
+                        else if (request.location == "PRIMARY" || request.location=="SECONDARY") remote.SwitchWeapon(request.location=="SECONDARY");
+                        else if (request.location == "WITHDRAW") remote.Withdraw();
+                        else if (!remote.TryDeploy(request.location, request.kit)) remote.Refused++;
                         break;
                     }
             }
@@ -827,6 +916,9 @@ namespace Ironfront.UnityPrototype
                 pitch = pitch,
                 sprint = active && Input.GetKey(KeyCode.LeftShift) && (Player.SprintRequested || Player.IsSliding) &&
                     !Input.GetMouseButton(0) && !Input.GetMouseButton(1),
+                lean = active ? Player.LeanIntent : 0,
+                climb = active && RidingAsGuest ? (Input.GetKey(KeyCode.Space)?1:0)-(Input.GetKey(KeyCode.LeftControl)?1:0) : 0,
+                brake = active && RidingAsGuest && Input.GetKey(KeyCode.LeftControl),
                 slide = active && slidePress,
                 aim = active && Input.GetMouseButton(1),
                 crouch = active && Player.IsCrouched,
@@ -853,6 +945,12 @@ namespace Ironfront.UnityPrototype
             players[0].revivePaused = Player.IsBeingRevived;
             players[0].reviveProgress = Player.ReviveProgress;
             players[0].incomingDamage = Player.LastIncomingDamage?.Snapshot();
+            players[0].aiming = Player.IsAiming;
+            players[0].kit = Player.Loadout;
+            players[0].secondary = Player.SecondaryEquipped;
+            players[0].lean = Player.Lean.Amount;
+            WriteDeploymentState(players[0], Player.Team, DeploymentSquad);
+            players[0].beacon = Player.BeaconAvailable; players[0].bx = Player.BeaconPosition.x; players[0].bz = Player.BeaconPosition.y;
             Player.Slide.WriteSnapshot(players[0]);
             players[0].crouched = Player.IsCrouched; players[0].prone = Player.IsProne;
             for (int i = 0; i < RemotePlayers.Count; i++)
@@ -868,6 +966,16 @@ namespace Ironfront.UnityPrototype
                 players[i + 1].revivePaused = remote.IsBeingRevived;
                 players[i + 1].reviveProgress = remote.ReviveProgress;
                 players[i + 1].incomingDamage = remote.LastIncomingDamage?.Snapshot();
+                players[i + 1].aiming = remote.VisualAim;
+                players[i + 1].lean = remote.Lean.Amount;
+                var actor = players[i + 1];
+                WriteDeploymentState(actor, remote.Team, remote.DeploymentSquad);
+                actor.beacon = remote.BeaconAvailable; actor.bx = remote.BeaconPosition.x; actor.bz = remote.BeaconPosition.y;
+                actor.secondary=remote.Secondary; actor.throwsLeft=remote.ThrowsLeft;
+                actor.kit = remote.Loadout; actor.refused = remote.Refused;
+                actor.riding = remote.Vehicle != null;
+                if (actor.riding) { actor.vehicleIndex = Vehicles.IndexOf(remote.Vehicle); actor.seat = remote.Seat; }
+                if (!remote.Alive && !remote.IsDowned) actor.deployChoices = remote.Availability();
                 remote.Slide.WriteSnapshot(players[i + 1]);
                 players[i + 1].crouched = remote.IsCrouched; players[i + 1].prone = remote.IsProne;
             }
@@ -884,12 +992,12 @@ namespace Ironfront.UnityPrototype
             {
                 PrototypeCapturePoint point = Match.Points[i];
                 points[i] = new PrototypeLanPoint { id = point.Definition.Id,
-                    control = point.Control,
+                    control = point.Control, contested = point.Contested,
                     owner = point.Owner == PrototypeTeam.Blue ? "blue" :
                         point.Owner == PrototypeTeam.Red ? "red" : "" };
             }
             return new PrototypeLanSnapshot { tick = ++snapshotTick, players = players,
-                bots = bots, vehicles = vehicles, points = points,
+                bots = bots, vehicles = vehicles, points = points, groundHits = GroundImpacts.CaptureRecent(),
                 blueTickets = Match.BlueTickets, redTickets = Match.RedTickets,
                 scoreboard = Scoreboard?.BuildSnapshot(lan.LastRoom?.roster, lan.LocalId) };
         }
@@ -908,18 +1016,20 @@ namespace Ironfront.UnityPrototype
             PrototypeLanSnapshot state = lan.LastSnapshot;
             if (state == null || state.tick <= lastAppliedTick) return;
             lastAppliedTick = state.tick;
+            GroundImpacts.ApplyRecent(state.groundHits);
             Match.SetNetworkTickets(state.blueTickets, state.redTickets);
             Scoreboard?.ApplyReadOnlySnapshot(state.scoreboard);
             if (state.points != null)
                 foreach (PrototypeLanPoint point in state.points)
                     Match.SetNetworkPoint(point.id, point.control,
-                        point.owner == "blue" ? 0 : point.owner == "red" ? 1 : -1);
+                        point.owner == "blue" ? 0 : point.owner == "red" ? 1 : -1, point.contested);
             if (state.players != null)
                 foreach (PrototypeLanActor actor in state.players)
                 {
                     Vector3 position = new Vector3(actor.x, actor.y, actor.z);
                     if (actor.id == lan.LocalId)
                     {
+                        ReadDeploymentState(actor);
                         float previousHealth = Player.Health;
                         Player.ApplyNetworkState(position, actor.yaw, actor.hp, actor.alive,
                             actor.ammo, actor.reserve, actor.respawnRemaining,
@@ -932,6 +1042,7 @@ namespace Ironfront.UnityPrototype
                         foreach (PrototypeRemotePlayer remote in RemotePlayers)
                             if (remote.Id == actor.id)
                             {
+                                remote.ReadDeploymentState(actor);
                                 remote.SetNetworkState(position, actor.yaw, actor.hp,
                                     actor.alive, actor.downedRemaining > 0f);
                                 remote.ApplyNetworkSlide(actor);
@@ -957,7 +1068,7 @@ namespace Ironfront.UnityPrototype
                         else if (Vehicles[actor.id] is PrototypeCombinedArmsVehicle combined)
                             combined.ApplyNetworkState(position, actor.yaw, actor.hp, actor.alive);
                     }
-            if (Player.Alive && Frontend.IsOpen) Frontend.Close();
+            if (Player.Alive && Frontend.IsOpen) { bool wasDeploying = !Frontend.IsDownedScreen; Frontend.Close(); if (wasDeploying) BeginDeploymentArrival(); }
             else if (Player.IsDowned && !Frontend.IsDownedScreen &&
                 !Match.Winner.HasValue) Frontend.OpenDowned();
             else if (!Player.Alive && !Player.IsDowned &&
@@ -967,6 +1078,7 @@ namespace Ironfront.UnityPrototype
 
         private void OnDestroy()
         {
+            ClearBriefing();
             if (PauseOpen) Time.timeScale = 1f;
             Frontend?.Dispose();
             lan?.Close();
@@ -981,7 +1093,7 @@ namespace Ironfront.UnityPrototype
 
         public void ShowTracer(Vector3 from, Vector3 to, PrototypeTeam team)
         {
-            tracerPool.Show(from, to, TracerMaterial(team));
+            Tracers.ShowSample(from,to);
         }
 
         private void OnGUI()
@@ -994,6 +1106,12 @@ namespace Ironfront.UnityPrototype
             float canvasHeight = Screen.height / scale;
             Matrix4x4 previousMatrix = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            if (briefing != null)
+            {
+                briefing.Draw(canvasWidth, canvasHeight);
+                GUI.matrix = previousMatrix;
+                return;
+            }
             if (!MatchStarted)
             {
                 if (roomMenuOpen)
@@ -1006,7 +1124,9 @@ namespace Ironfront.UnityPrototype
                     RedCommander.Replan();
                     UpdateMarkerMaterials();
                     Player.ApplyLoadout(Frontend.SelectedLoadout);
-                    BeginBattle();
+                    if (Match.Mode == PrototypeGameMode.Breakthrough && Match.ActiveObjective != null)
+                        StartBriefing(Player.Team, false);
+                    else BeginBattle();
                 }
                 else if (Frontend != null && Frontend.LanRequested)
                     roomMenuOpen = true;
@@ -1019,6 +1139,11 @@ namespace Ironfront.UnityPrototype
                     networkModeActive, MouseSensitivity);
                 if (action == PrototypePauseAction.Resume) SetPause(false);
                 else if (action == PrototypePauseAction.MainMenu) ReturnToLobby();
+                else if (action == PrototypePauseAction.Redeploy)
+                {
+                    SetPause(false);
+                    if (IsNetworkReplica) SendDeploymentAction("WITHDRAW"); else Player.Withdraw();
+                }
                 DrawBotDownFeed(7f, 1, false);
                 GUI.matrix = previousMatrix;
                 return;
@@ -1072,15 +1197,15 @@ namespace Ironfront.UnityPrototype
                 !Match.Winner.HasValue)
             {
                 string location = Frontend.DrawDeployment(canvasWidth, canvasHeight,
-                    this, !IsNetworkReplica, Player.RespawnRemaining);
+                    this, !IsNetworkReplica || SupportsDeployment, Player.RespawnRemaining);
                 if (location != null)
                 {
                     if (IsNetworkReplica)
-                        lan?.SendDeploy(location);
+                        { if (lan?.SendDeploy(location, kit: SupportsDeployment ? Frontend.SelectedLoadout : null)!=true) Frontend.DeploymentSendFailed(); }
                     else if (Player.TryDeploy(location, Frontend.SelectedLoadout))
-                        Frontend.Close();
+                    { Frontend.Close(); BeginDeploymentArrival(); }
+                    else Frontend.DeploymentRejected();
                 }
-                DrawBotDownFeed(7f, 1, false);
                 GUI.matrix = previousMatrix;
                 return;
             }
@@ -1090,93 +1215,25 @@ namespace Ironfront.UnityPrototype
                 GUI.matrix = previousMatrix;
                 return;
             }
-            DrawTicketBanner(canvasWidth);
-            DrawBotDownFeed(networkModeActive ? 222f : 199f);
-            DrawBotNames(canvasWidth, canvasHeight);
+            bool ads = Player.IsAiming && Player.CurrentVehicle == null;
+            bool details = showBattleDetails && !ads;
+            if (!ads) { DrawTicketBanner(canvasWidth); DrawSquadWaypoint(canvasWidth, canvasHeight); }
+            DrawMissionHud(canvasWidth, canvasHeight, ads);
+            if (!ads)
+            {
+                DrawBotDownFeed(112f, details ? 4 : 1, details);
+                DrawBotNames(canvasWidth, canvasHeight);
+            }
             var title = new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold };
             title.normal.textColor = Color.white;
             var body = new GUIStyle(GUI.skin.label) { fontSize = 12 };
             body.normal.textColor = Color.white;
             bool tankSight = Player.IsFirstPerson && Player.CurrentVehicle is PrototypeTankVehicle opticTank &&
                 opticTank.PlayerSeat == 0;
-            if (!tankSight)
-            {
-            DrawHudRect(new Rect(12, 12, 270, networkModeActive ? 202 : 179),
-                new Color(.012f, .045f, .060f, .82f));
-            DrawHudRect(new Rect(12, 12, 270, 2), new Color(.46f, .76f, .82f));
-            GUI.Label(new Rect(25, 20, 244, 30), "IRONFRONT  |  " + Frontend.PlayerName, title);
-            if (networkModeActive)
-                GUI.Label(new Rect(25, 178, 244, 23),
-                    "ROOM " + (lan?.Code ?? "------") + "  |  " +
-                    (networkHost ? "HOST" : "PLAYER") + "  |  " +
-                    (lan != null && lan.IsConnected ?
-                        lan.LastRoom != null && lan.LastRoom.paused ? "PAUSED" : "CONNECTED" :
-                        lan != null && lan.ReconnectFailed ? "SESSION ENDED" : "RECONNECTING"), body);
+            if (details) DrawBattleDetails(canvasWidth, title, body);
             if (Player.CurrentVehicle != null)
-                GUI.Label(new Rect(25, 51, 244, 31),
-                    Player.CurrentVehicle.VehicleName + "  HP " +
-                    Mathf.CeilToInt(Player.CurrentVehicle.Health) +
-                    "\nARMOR " + PrototypeVehicleArmor.Rating(Player.CurrentVehicle) +
-                    "  |  " + Mathf.RoundToInt(Mathf.Abs(Player.CurrentVehicle.Speed) * 3.6f) +
-                    " km/h", body);
-            else
-                GUI.Label(new Rect(25, 51, 244, 23),
-                    Player.IsParachuting ? "AUTO PARACHUTE · 5 m/s" :
-                    Player.IsSliding ? "SLIDING" : Player.IsProne ? "PRONE" :
-                    Player.IsCrouched ? "CROUCHED" : Player.IsSprinting ? "SPRINTING" :
-                    Player.IsAiming ? "AIMING" : "READY", body);
-            for (int i = 0; i < Match.Points.Count; i++)
-            {
-                PrototypeCapturePoint p = Match.Points[i];
-                string owner = p.Owner == PrototypeTeam.Blue ? "BLU" :
-                    p.Owner == PrototypeTeam.Red ? "RED" : "---";
-                GUI.Label(new Rect(25, 78 + i * 19, 244, 20),
-                    p.Definition.Id + "  " + owner + "  " + Mathf.RoundToInt(p.Control) + "%" +
-                    (p.Contested ? "  CONTESTED" : ""), body);
-            }
-            float ordersX = canvasWidth - 282f;
-            float ordersY = 12f;
-            float blueOrdersY = ordersY + 34f;
-            float redOrdersY = blueOrdersY + BlueCommander.Squads.Count * 19f + 8f;
-            float summaryY = redOrdersY + RedCommander.Squads.Count * 19f + 7f;
-            DrawHudRect(new Rect(ordersX, ordersY, 270, summaryY - ordersY + 43f),
-                new Color(.012f, .045f, .060f, .82f));
-            DrawHudRect(new Rect(ordersX, ordersY, 270, 2), new Color(.46f, .76f, .82f));
-            GUI.Label(new Rect(ordersX + 12, ordersY + 6, 245, 25), "SQUAD ORDERS", title);
-            DrawOrders(BlueCommander, "BLUE", ordersX + 12, blueOrdersY, body);
-            DrawOrders(RedCommander, "RED", ordersX + 12, redOrdersY, body);
-            int blueCover = 0, redCover = 0, blueSearch = 0, redSearch = 0;
-            foreach (PrototypeBot bot in Bots)
-            {
-                bool covering = bot.TacticalState == PrototypeTacticalState.SeekCover ||
-                    bot.TacticalState == PrototypeTacticalState.InCover;
-                if (bot.Team == PrototypeTeam.Blue)
-                {
-                    if (covering) blueCover++;
-                    if (bot.TacticalState == PrototypeTacticalState.Search) blueSearch++;
-                }
-                else
-                {
-                    if (covering) redCover++;
-                    if (bot.TacticalState == PrototypeTacticalState.Search) redSearch++;
-                }
-            }
-            GUI.Label(new Rect(ordersX + 12, summaryY, 245, 20),
-                "BLUE  COVER " + blueCover + "  SEARCH " + blueSearch, body);
-            GUI.Label(new Rect(ordersX + 12, summaryY + 19f, 245, 20),
-                "RED   COVER " + redCover + "  SEARCH " + redSearch, body);
-            }
-            string controls = Player.CurrentVehicle != null ?
-                VehicleControls(Player.CurrentVehicle) :
-                Player.Class == PrototypeInfantryClass.Engineer ?
-                "WASD | Alt slide | 1/2 gun | 3 grenade | 4 AT | 5 AA | P fire | E supply | B support" :
-                Player.Class == PrototypeInfantryClass.Assault ?
-                "WASD | Alt slide | 1/2 gun | 3 grenade | X ammo | 6 box | E supply | B support" :
-                "WASD | Alt slide | 1/2 gun | 3 grenade | X gadget | E supply | B support";
-            controls = "V view " + (Player.IsFirstPerson ? "1P" : "3P") +
-                "  |  " + controls + " | Y scores";
-            GUI.Label(new Rect(12, canvasHeight - 35, Mathf.Max(250f,
-                canvasWidth - (Player.Class == PrototypeInfantryClass.Engineer ? 395f : 285f)), 25), controls, body);
+                GUI.Label(new Rect(12, canvasHeight - 34, canvasWidth - 24, 26),
+                    VehicleControls(Player.CurrentVehicle), body);
             if (Player.CurrentVehicle is IPrototypeSeatedVehicle currentSeats)
                 DrawVehicleSeats(currentSeats, canvasHeight, body);
             if (!tankSight && Player.CurrentVehicle is PrototypeTankVehicle tank)
@@ -1206,9 +1263,9 @@ namespace Ironfront.UnityPrototype
                 DrawCombatHud(canvasWidth, canvasHeight);
             PrototypePlayerHealthHud.Draw(Player, canvasWidth, canvasHeight);
             PrototypeTankSightHud.Draw(this, canvasWidth, canvasHeight);
-            DrawScoreHud(canvasWidth, canvasHeight);
+            if (details) DrawScoreHud(canvasWidth, canvasHeight);
             ScorePopup?.Draw(canvasWidth, canvasHeight);
-            DrawAmmoSupplyHud(canvasWidth, canvasHeight);
+            if (!ads) DrawAmmoSupplyHud(canvasWidth, canvasHeight);
             DrawSupportDeliveryMarker(canvasWidth, canvasHeight);
             PrototypeAntiAirHud.Draw(Player, canvasWidth, canvasHeight);
             DrawAircraftThreatHud(canvasWidth);
@@ -1330,7 +1387,8 @@ namespace Ironfront.UnityPrototype
             DrawHudRect(new Rect(12f, y, 270f, 60f + vehicle.SeatCount * 19f),
                 new Color(.012f, .045f, .060f, .82f));
             GUI.Label(new Rect(24f, y + 8f, 248f, 21f),
-                "SEATS  /  " + Player.CurrentSeatName, style);
+                Player.CurrentVehicle.VehicleName + "  ·  " + Player.CurrentSeatName + "  ·  " +
+                Mathf.RoundToInt(Mathf.Abs(Player.CurrentVehicle.Speed) * 3.6f) + " km/h", style);
             for (int seat = 0; seat < vehicle.SeatCount; seat++)
             {
                 MonoBehaviour occupant = vehicle.GetSeatOccupant(seat);
@@ -1397,6 +1455,92 @@ namespace Ironfront.UnityPrototype
                 "返回大厅 / MAIN MENU", button);
         }
 
+        private void DrawBattleDetails(float canvasWidth, GUIStyle title, GUIStyle body)
+        {
+            float ordersX = canvasWidth - 282f;
+            float ordersY = 12f;
+            float blueOrdersY = ordersY + 34f;
+            float redOrdersY = blueOrdersY + BlueCommander.Squads.Count * 19f + 8f;
+            float summaryY = redOrdersY + RedCommander.Squads.Count * 19f + 7f;
+            DrawHudRect(new Rect(ordersX, ordersY, 270, summaryY - ordersY + 43f),
+                new Color(.012f, .045f, .060f, .82f));
+            DrawHudRect(new Rect(ordersX, ordersY, 270, 2), new Color(.46f, .76f, .82f));
+            GUI.Label(new Rect(ordersX + 12, ordersY + 6, 245, 25), "SQUAD ORDERS", title);
+            DrawOrders(BlueCommander, "BLUE", ordersX + 12, blueOrdersY, body);
+            DrawOrders(RedCommander, "RED", ordersX + 12, redOrdersY, body);
+            int blueCover = 0, redCover = 0, blueSearch = 0, redSearch = 0;
+            foreach (PrototypeBot bot in Bots)
+            {
+                bool covering = bot.TacticalState == PrototypeTacticalState.SeekCover ||
+                    bot.TacticalState == PrototypeTacticalState.InCover;
+                if (bot.Team == PrototypeTeam.Blue)
+                {
+                    if (covering) blueCover++;
+                    if (bot.TacticalState == PrototypeTacticalState.Search) blueSearch++;
+                }
+                else
+                {
+                    if (covering) redCover++;
+                    if (bot.TacticalState == PrototypeTacticalState.Search) redSearch++;
+                }
+            }
+            GUI.Label(new Rect(ordersX + 12, summaryY, 245, 20),
+                "BLUE  COVER " + blueCover + "  SEARCH " + blueSearch, body);
+            GUI.Label(new Rect(ordersX + 12, summaryY + 19f, 245, 20),
+                "RED   COVER " + redCover + "  SEARCH " + redSearch, body);
+        }
+
+        private void DrawMissionHud(float width, float height, bool ads)
+        {
+            var point = Match.ActiveObjective;
+            bool attack = Player.Team == PrototypeTeam.Blue;
+            var accent = new Color(.99f, .76f, .37f);
+            string task;
+            string status;
+            if (point != null)
+            {
+                if (markedObjective != point)
+                {
+                    markedObjective = point;
+                    markedLandmark = PrototypeBriefingTake.LandmarkFor(point.Definition);
+                }
+                // The roof identifies the sector from spawn. At the factory, guide the
+                // player into the actual capture circle just beyond the building.
+                Vector2 pointPosition = point.Definition.Position;
+                bool nearSector = Vector2.Distance(Player.MapPosition, pointPosition) < 83f;
+                Vector3 target = nearSector ? new Vector3(pointPosition.x,
+                    PrototypeLayout.HeightAt(pointPosition.x, pointPosition.y) + 3f, pointPosition.y) : markedLandmark;
+                PrototypeOpeningBriefing.DrawMarker(Player.ViewCamera, target,
+                    point.Definition.Id, width, height, ads);
+                string name = point.Definition.ChineseName;
+                task = (attack ? "进攻 " : "防守 ") + point.Definition.Id + "  ·  " + name;
+                status = point.Contested ? "交战中" : point.Owner == PrototypeTeam.Red ?
+                    "守方控制" : point.Owner == PrototypeTeam.Blue ? "攻方控制" : "争夺中";
+                status += "   " + Mathf.RoundToInt((point.Control + 100f) * .5f) + "% 已攻占";
+            }
+            else
+            {
+                task = "征服  ·  争夺据点";
+                status = "占领据点以消耗敌方兵力";
+            }
+            bool opening = Time.time < taskEmphasisUntil && !ads;
+            float h = ads ? 35 : 63;
+            var panel = new Rect(14, 14, opening ? 273 : 236, h);
+            DrawHudRect(panel, new Color(.025f,.051f,.057f,.9f));
+            DrawHudRect(new Rect(panel.x, panel.y, 3, h), accent);
+            PrototypeOpeningBriefing.Label(new Rect(26, opening ? 15 : 14, panel.width-20, 34),
+                task, opening ? 21 : 16, Color.white);
+            if (!ads)
+            {
+                PrototypeOpeningBriefing.Label(new Rect(26,48,202,24),status,12,accent);
+                PrototypeOpeningBriefing.Label(new Rect(16,78,230,22),
+                    showBattleDetails ? "Tab  收起详情" : "Tab  战局详情",12,Color.white);
+                if (networkModeActive)
+                    PrototypeOpeningBriefing.Label(new Rect(16,97,235,20),
+                        "ROOM " + (lan?.Code ?? "") + (networkHost ? "  ·  HOST" : "  ·  PLAYER"),12,Color.white);
+            }
+        }
+
         private void DrawTicketBanner(float width)
         {
             float x = width * .5f - 168f;
@@ -1456,7 +1600,8 @@ namespace Ironfront.UnityPrototype
         private void DrawCrosshair(float width, float height)
         {
             if(Player.CurrentVehicle==null && Player.IsFirstPerson && Player.IsAiming && !Player.Reloading &&
-                (Player.ActiveWeapon.Id==PrototypeWeaponId.Marksman || Player.ActiveWeapon.Id==PrototypeWeaponId.Sniper))return;
+                (Player.ActiveWeapon.Id==PrototypeWeaponId.Marksman || Player.ActiveWeapon.Id==PrototypeWeaponId.Sniper ||
+                 (Player.HeldEquipment == PrototypeHeldEquipment.Firearm && Player.ActiveKit.Attachments.optic == IF27Optic.Prism)))return;
             float cx = width * .5f;
             float cy = height * .5f;
             float gap = Player.CurrentVehicle != null ? 5f : Player.CrosshairSpread;
@@ -1532,7 +1677,7 @@ namespace Ironfront.UnityPrototype
             bool throwable = Player.HeldEquipment == PrototypeHeldEquipment.Throwable;
             bool antiAir = Player.HeldEquipment == PrototypeHeldEquipment.AntiAirLauncher;
             float right = width - 14f;
-            float top = height - 229f;
+            float top = height - (Player.IsAiming ? 99f : 229f);
             var small = new GUIStyle(GUI.skin.label) { fontSize = 10, alignment = TextAnchor.MiddleLeft };
             small.normal.textColor = new Color(.79f, .89f, .91f);
             var number = new GUIStyle(GUI.skin.label) { fontSize = 27,
@@ -1560,6 +1705,8 @@ namespace Ironfront.UnityPrototype
             GUI.Label(new Rect(info.x + 145f, info.y + 52f, 49f, 18f),
                 firearm ? "/ " + Player.Reserve : "LEFT", small);
 
+            if (Player.IsAiming) return;
+
             bool engineer = Player.Class == PrototypeInfantryClass.Engineer;
             bool ammoSupport = Player.Class == PrototypeInfantryClass.Assault;
             int cardCount = engineer ? 6 : ammoSupport ? 5 : 4;
@@ -1578,7 +1725,7 @@ namespace Ironfront.UnityPrototype
                 ShortWeaponName(Player.Loadout.secondary),
                 PrototypeStartMenuView.GadgetName(Player.Class),
                 Player.Loadout.throwable == PrototypeThrowableId.Frag ? "FRAG" : "SMOKE",
-                ammoSupport ? "AMMO BOX" : "ROCKET", "AA"
+                ammoSupport ? "补给箱" : "ROCKET", "AA"
             };
             string[] keys = { "1", "2", "X", "3", ammoSupport ? "6" : "4", "5" };
             string[] counts = { "", "", Player.Kit.GadgetCharges.ToString(),
@@ -1647,13 +1794,13 @@ namespace Ironfront.UnityPrototype
                 float y = height - 267f;
                 DrawHudRect(new Rect(12f, y, 365f, 52f), new Color(.012f, .045f, .060f, .86f));
                 float wait = Supplies.ResupplyReadyIn(Player);
-                GUI.Label(new Rect(23f, y + 4f, 343f, 22f), "[ E ] " + point.DisplayName +
-                    (point.IsDeployable ? " · " + Mathf.CeilToInt(point.Health) + " HP" : " · 中立物资"), text);
+                GUI.Label(new Rect(23f, y + 4f, 343f, 22f), (wait > 0f ? "补给点  ·  " : "[ 轻按 E ] 补充弹药  ·  ") + point.DisplayName +
+                    (point.IsDeployable ? " · " + Mathf.CeilToInt(point.Health) + " HP" : ""), text);
                 text.fontSize = 11;
                 GUI.Label(new Rect(23f, y + 28f, 343f, 20f), !string.IsNullOrEmpty(Supplies.Status) ? Supplies.Status : wait > 0f ?
-                    "个人补给冷却 " + wait.ToString("0.0") + " s" : "补满主副武器、手雷与导弹 · 领取冷却 30 秒", text);
+                    "个人补给冷却 " + wait.ToString("0.0") + " s" : "双方均可领取 · 个人冷却 30 秒", text);
             }
-            if (Player.Class == PrototypeInfantryClass.Assault)
+            if (showBattleDetails && Player.Class == PrototypeInfantryClass.Assault)
             {
                 text.fontSize = 11;
                 float wait = Supplies.DeployReadyIn(Player);
@@ -1662,6 +1809,9 @@ namespace Ironfront.UnityPrototype
                     "X 弹药包 · 6 布置补给箱 " + Supplies.OwnedCount(Player) + "/2" +
                     (wait > 0f ? " · " + wait.ToString("0") + " s" : " · 可部署"), text);
             }
+            if (point == null && !IsNetworkReplica && Player.NearbyEnterableVehicle() is IPrototypeVehicle vehicle)
+                GUI.Label(new Rect(14f, height - 120f, 300f, 26f),
+                    "[ 轻按 E ]  登车  ·  " + vehicle.VehicleName, text);
             if (point == null && !string.IsNullOrEmpty(Supplies.Status))
                 GUI.Label(new Rect(12f, height - 239f, 365f, 24f), Supplies.Status, text);
         }

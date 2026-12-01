@@ -53,11 +53,26 @@ namespace Ironfront.UnityPrototype.Editor
                     {
                         GameObject grenade = PrototypeEquipmentVisual.BuildThrowable(
                             temporary.transform, kind, game);
-                        Check(grenade.transform.Find("Canister") != null &&
-                            grenade.transform.Find("Safety lever") != null &&
-                            grenade.transform.Find(kind == PrototypeThrowableId.Frag ?
-                                "Fragment rib" : "Smoke vent") != null,
-                            kind + " has a distinct canister, fuse and body detail");
+                        string key = kind == PrototypeThrowableId.Frag ? "FragGrenade" : "SmokeGrenade";
+                        var prefab = Resources.Load<GameObject>("Equipment/" + key);
+                        if (prefab != null)
+                        {
+                            foreach (string level in new[] {"LOD0","LOD1","LOD2"})
+                            {
+                                var drawn = grenade.transform.Find(level)?.GetComponent<MeshFilter>();
+                                var source = prefab.transform.Find(level)?.GetComponent<MeshFilter>();
+                                Check(drawn != null && source != null && drawn.sharedMesh != null &&
+                                    drawn.sharedMesh == source.sharedMesh, kind + " displays its authored " + level);
+                            }
+                        }
+                        else
+                        {
+                            Check(grenade.transform.Find("Canister") != null &&
+                                grenade.transform.Find("Safety lever") != null &&
+                                grenade.transform.Find(kind == PrototypeThrowableId.Frag ?
+                                    "Fragment rib" : "Smoke vent") != null,
+                                kind + " has a distinct canister, fuse and body detail");
+                        }
                         UnityEngine.Object.Destroy(grenade);
                     }
                     GameObject rocket = PrototypeEquipmentVisual.BuildRocket(
@@ -65,7 +80,8 @@ namespace Ironfront.UnityPrototype.Editor
                     GameObject launcher = PrototypeEquipmentVisual.BuildLauncher(
                         temporary.transform, game);
                     Check(rocket.transform.Find("Warhead") != null &&
-                        launcher.transform.Find("Launcher tube") != null,
+                        launcher.GetComponent<PrototypeEquipmentArt>()?.AssetKey == "AntiArmorLauncher" &&
+                        launcher.GetComponent<PrototypeLauncherArt>()?.Muzzle != null,
                         "rocket and launcher each have a 3D model");
                     foreach (PrototypeInfantryClass role in
                         Enum.GetValues(typeof(PrototypeInfantryClass)))
@@ -105,11 +121,11 @@ namespace Ironfront.UnityPrototype.Editor
                         "frag does not hurt a target outside 5.5 meters");
                     Check(Mathf.Approximately(friendly.Health, friendlyBefore),
                         "frag respects friendly fire rules");
-                    int pulseCount = UnityEngine.Object.FindObjectsByType<PrototypePulseVisual>().Length;
                     PrototypeCombatFeedback.Explosion(game, center, 5.5f,
                         PrototypeCombatSound.FragExplosion);
-                    Check(UnityEngine.Object.FindObjectsByType<PrototypePulseVisual>().Length >
-                        pulseCount + 10, "frag explosion creates a blast and debris");
+                    Check(Array.Exists(game.GetComponentsInChildren<MeshRenderer>(), plume =>
+                        plume.name == "Blast plume" && plume.enabled && Vector3.Distance(plume.transform.position,center)<.1f),
+                        "frag explosion activates a blast plume at the detonation point");
                     MethodInfo clipFactory = typeof(PrototypeCombatFeedback).GetMethod("Clip",
                         BindingFlags.Static | BindingFlags.NonPublic);
                     Check(clipFactory != null, "equipment sound library exists");
@@ -141,7 +157,8 @@ namespace Ironfront.UnityPrototype.Editor
                         ((AudioClip[])effects.GetValue(null))[(int)PrototypeCombatSound.TankCannon]
                             == cannonClip,
                         "tank cannon plays the browser cannon clip");
-                    Check(UnityEngine.Object.FindAnyObjectByType<PrototypePulseVisual>() != null,
+                    Check(Array.Exists(game.GetComponentsInChildren<MeshRenderer>(), flare =>
+                        flare.name == "Muzzle flare" && flare.enabled && Vector3.Distance(flare.transform.position,tank.WeaponMuzzle.position)<2f),
                         "weapon discharge creates visible muzzle feedback");
                     Debug.Log("IRONFRONT equipment PASS: seven guns, four class kits, two grenades, " +
                         "rocket model, 5.5 m blast boundary, tank firing audio and effects");

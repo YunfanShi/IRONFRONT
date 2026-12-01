@@ -160,7 +160,9 @@ namespace Ironfront.UnityPrototype
                         }
                         else Require(Mathf.Abs(roll)<.001f,name+" gameplay third-person camera stays level");
                         if(fire) Invoke(player,"Fire");
-                        if(frame==36&&!aimAction) Check(player.Ammo==initialAmmo-1,name+" first click fires on interruption frame");
+                        Invoke(player,"FlushQueuedShot");
+                        if(frame==36&&!aimAction) Check(player.Ammo==initialAmmo,name+" input accepted while arms start recovery");
+                        if(frame==40&&!aimAction) Check(player.Ammo==initialAmmo-1,name+" first event after arms recover");
                         if(!first)
                         {
                             Vector3 focus=player.transform.position+Vector3.up*.9f;
@@ -260,7 +262,9 @@ namespace Ironfront.UnityPrototype
             Check(!player.IsSprinting&&player.Ammo==ammo,"Trigger on cooldown still cancels sprint without consuming ammo");
             Reset(); Invoke(player,"EquipSecondary",true);
             Resolve(Vector2.up,true,false,false); Resolve(Vector2.up,true,true,false); Invoke(player,"Fire");
-            Check(!player.IsSprinting&&player.Ammo==player.ActiveWeapon.Magazine-1,"Pistol single shot cancels sprint");
+            Check(!player.IsSprinting && (bool)Get(player,"queuedShot"),"Pistol press is buffered through sprint recovery");
+            Set(player,"sprintReleasedAt",Time.time-.11f); Invoke(player,"FlushQueuedShot"); Invoke(player,"FlushQueuedShot");
+            Check(player.Ammo==player.ActiveWeapon.Magazine-1,"One buffered pistol press produces one event");
             for(int i=0;i<10;i++) Require(Resolve(Vector2.up,true,true,false)==4.2f,"Semi-auto held trigger cannot re-enter sprint");
             Invoke(player,"EquipSecondary",false); Reset();
         }
@@ -270,7 +274,7 @@ namespace Ironfront.UnityPrototype
             var root=new GameObject("Host sprint input guard");
             var remote=root.AddComponent<PrototypeRemotePlayer>();remote.Initialize(game,9998,PrototypeTeam.Red);remote.enabled=false;
             Vector3 origin=new Vector3(-325,PrototypeLayout.HeightAt(-325,-320)+.3f,-320);
-            remote.transform.position=origin; remote.ApplyInput(1,0,0,0,true,false,.05f);
+            for(int i=0;i<4;i++) { remote.transform.position=origin; remote.ApplyInput(1,0,0,0,true,false,.05f); }
             Vector2 run=remote.MapPosition-new Vector2(origin.x,origin.z);
             remote.transform.position=origin; remote.ApplyInput(1,0,0,0,true,true,.05f);
             Vector2 fire=remote.MapPosition-new Vector2(origin.x,origin.z);
@@ -280,6 +284,7 @@ namespace Ironfront.UnityPrototype
 
         void Reset()
         {
+            Invoke(player,"ResetActionMotion");
             controller.enabled=false;player.transform.SetPositionAndRotation(start,Quaternion.identity);controller.enabled=true;
             Set(player,"sprintInterrupted",false); Set(player,"sprinting",false); Set(player,"aiming",false);
             Set(player,"crouched",false); Set(player,"prone",false); player.Slide.Reset(); Set(player,"pitch",0f); Set(player,"moveAmount",1f);

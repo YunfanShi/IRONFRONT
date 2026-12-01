@@ -31,6 +31,8 @@ namespace Ironfront.UnityPrototype
         private float nextGunnerShot;
 
         public string VehicleName => "T90 BASTION";
+        private readonly PrototypeVehicleContact infantryContact = new PrototypeVehicleContact();
+        public BoxCollider Hull => model?.HullCollider;
         public PrototypeTeam Team { get; private set; }
         public bool Alive => Health > 0f;
         public bool IsActiveThreat => Occupant != null;
@@ -116,6 +118,25 @@ namespace Ironfront.UnityPrototype
 
         public bool TrySetDriver(PrototypePlayer player) => TrySetPlayerSeat(player, 0);
 
+        public bool TryReservePassenger(PrototypeRemotePlayer peer, int seat) =>
+            peer != null && peer.Team == Team && !runtime.IsNetworkReplica && seats.TryReserve(seat, peer);
+
+        public void ApplyRemoteControls(PrototypeRemotePlayer peer, PrototypeLanInput input, float dt)
+        {
+            if (!seats.Controls(peer)) return;
+            Vector3 direction = Quaternion.Euler(input.pitch,input.yaw,0f)*Vector3.forward;
+            Vector3 target = GetSeatCameraPosition(peer.Seat) + direction*CannonRange;
+            if (peer.Seat==0) Drive(input.forward,input.side,dt);
+            if (!seats.SeatArmed(peer.Seat)) return;
+            if (peer.Seat==0) { model.AimAt(target,dt); if(input.fire) FireCannonForSeat(true); }
+            else
+            {
+                PrototypeVehicleAim.Turn(gunnerMount,gunnerBarrel,target,95f*dt,70f*dt,-15f,45f);
+                if(input.fire) FireGunnerWeaponForSeat(true);
+            }
+        }
+        public void ReleasePassenger(PrototypeRemotePlayer peer) => seats.Release(peer);
+
         public bool TrySetPlayerSeat(PrototypePlayer player, int seat)
         {
             int previousSeat = PlayerSeat;
@@ -168,6 +189,7 @@ namespace Ironfront.UnityPrototype
                 return;
             }
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            if (seats.HasRemoteDriver && Occupant == null) return;
             if (Occupant == null)
             {
                 Speed = Mathf.MoveTowards(Speed, 0f, Acceleration * dt);
@@ -192,7 +214,7 @@ namespace Ironfront.UnityPrototype
             bool cursorLocked, float dt)
         {
             if (SeatCanDrive) Drive(throttle, steering, dt);
-            else Speed = Mathf.MoveTowards(Speed, 0f, Acceleration * dt);
+            else if (!seats.HasRemoteDriver) Speed = Mathf.MoveTowards(Speed, 0f, Acceleration * dt);
             if (!SeatCanFire) return;
             if (PlayerSeat == 1)
             {
@@ -211,6 +233,7 @@ namespace Ironfront.UnityPrototype
 
         private void Drive(float throttle, float steering, float dt)
         {
+            Quaternion startRotation = transform.rotation;
             float target = Mathf.Clamp(throttle, -1f, 1f) *
                 (throttle < 0f ? MaxReverse : MaxForward);
             Speed = Mathf.MoveTowards(Speed, target,
@@ -227,8 +250,8 @@ namespace Ironfront.UnityPrototype
                 Speed = 0f;
                 return;
             }
-            transform.position = new Vector3(end.x,
-                PrototypeLayout.HeightAt(end.x, end.y) + 0.05f, end.y);
+            Vector3 targetPosition = new Vector3(end.x, PrototypeLayout.HeightAt(end.x, end.y) + .05f, end.y);
+            infantryContact.Advance(runtime, this, startRotation, targetPosition, dt);
         }
 
         private bool OtherVehicleAt(Vector2 point) =>
@@ -261,9 +284,11 @@ namespace Ironfront.UnityPrototype
             model.AimAt(target, dt);
         }
 
-        private void FireCannon()
+        private void FireCannon() => FireCannonForSeat(false);
+
+        private void FireCannonForSeat(bool authorizedRemote)
         {
-            if (Time.time < nextShot || !SeatCanFire || PlayerSeat != 0 ||
+            if (Time.time < nextShot || (!authorizedRemote && (!SeatCanFire || PlayerSeat != 0)) ||
                 model.CannonMuzzle == null) return;
             nextShot = Time.time + CannonInterval;
             Vector3 muzzle = model.CannonMuzzle.position;
@@ -294,9 +319,11 @@ namespace Ironfront.UnityPrototype
             gunnerMuzzle.localPosition = new Vector3(0f, 0f, 1.40f);
         }
 
-        private void FireGunnerWeapon()
+        private void FireGunnerWeapon() => FireGunnerWeaponForSeat(false);
+
+        private void FireGunnerWeaponForSeat(bool authorizedRemote)
         {
-            if (Time.time < nextGunnerShot || !SeatCanFire || PlayerSeat != 1 ||
+            if (Time.time < nextGunnerShot || (!authorizedRemote && (!SeatCanFire || PlayerSeat != 1)) ||
                 gunnerMuzzle == null) return;
             nextGunnerShot = Time.time + .12f;
             PrototypeBallisticProjectile.LaunchMountedRound(runtime, Team, transform,

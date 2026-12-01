@@ -79,21 +79,24 @@ namespace Ironfront.UnityPrototype
         public void SetClass(PrototypeInfantryClass role) => SetOperator(role, PrototypeInfantryRoles.DefaultWeapon(role));
         public void SetClass(PrototypeInfantryClass role, PrototypeWeaponId weapon) => SetOperator(role, weapon);
 
-        public void SetOperator(PrototypeInfantryClass role, PrototypeWeaponId weapon)
+        int shownAttachmentKey;
+        public void SetOperator(PrototypeInfantryClass role, PrototypeWeaponId weapon, IF27Attachments attachments = default)
         {
             if (!Enum.IsDefined(typeof(PrototypeInfantryClass), role)) role = PrototypeInfantryClass.Assault;
             if (!Enum.IsDefined(typeof(PrototypeWeaponId), weapon)) weapon = PrototypeInfantryRoles.DefaultWeapon(role);
-            if (shownClass == role && shownWeapon == weapon) return;
+            int key = weapon == PrototypeWeaponId.Carbine ? attachments.Key : 0;
+            if (shownClass == role && shownWeapon == weapon && shownAttachmentKey == key) return;
+            shownAttachmentKey=key;
             if (soldier != null) { soldier.SetActive(false); UnityEngine.Object.Destroy(soldier); }
             soldier = new GameObject("Menu operator - " + role + " carrying " + weapon);
             soldier.transform.SetParent(stage.transform, false);
             soldier.transform.localRotation = Quaternion.Euler(0f, -16f, 0f);
             operatorRig = soldier.AddComponent<PrototypeSoldierVisual>();
             operatorRig.Initialize(game, PrototypeTeam.Blue, role, 0f);
-            if (weapon != PrototypeInfantryRoles.DefaultWeapon(role))
+            if (key != 0 || weapon != PrototypeInfantryRoles.DefaultWeapon(role))
             {
                 operatorRig.HeldWeapon.SetActive(false);
-                operatorRig.SetWeapon(weapon, game);
+                operatorRig.SetWeapon(weapon, game, attachments);
             }
             operatorRig.RefreshPose(true); operatorRig.enabled = false;
             soldier.AddComponent<PrototypeMenuOperatorPose>().Initialize(operatorRig, weapon);
@@ -144,7 +147,7 @@ namespace Ironfront.UnityPrototype
             }
         }
 
-        public Texture2D WeaponThumbnail(PrototypeWeaponId weapon) => thumbnails.Get(weapon);
+        public Texture2D WeaponThumbnail(PrototypeWeaponId weapon, IF27Attachments attachments = default) => thumbnails.Get(weapon, attachments);
         public Texture2D GadgetThumbnail(PrototypeInfantryClass role) => thumbnails.GetGadget(role);
         public Texture2D ThrowableThumbnail(PrototypeThrowableId kind) => thumbnails.GetThrowable(kind);
         public void Render()

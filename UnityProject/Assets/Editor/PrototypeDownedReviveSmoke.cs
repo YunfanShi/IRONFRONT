@@ -40,8 +40,6 @@ namespace Ironfront.UnityPrototype.Editor
                 game.Player.TakeDamage(1000f);
                 Check(game.Player.IsDowned && !game.Player.Alive,
                     "lethal damage enters the downed state");
-                Check(Mathf.Abs(game.Player.ViewCamera.transform.localPosition.y - .42f) < .01f,
-                    "downed camera is near ground level");
                 game.Player.AdjustDownedView(200f, 0f);
                 Check(Mathf.Abs(game.Player.DownedViewYaw - 85f) < .01f,
                     "right look is limited to 85 degrees");
@@ -67,6 +65,8 @@ namespace Ironfront.UnityPrototype.Editor
                 float elapsed = Time.time - startedAt;
                 if (elapsed < 3.8f)
                 {
+                    if (elapsed > .55f) Check(Mathf.Abs(game.Player.ViewCamera.transform.localPosition.y - .42f) < .01f,
+                        "downed camera settles near ground level");
                     Check(game.Player.IsDowned,
                         "player stays down during the four second rescue");
                     return;
@@ -77,6 +77,7 @@ namespace Ironfront.UnityPrototype.Editor
                     "medic revives the player after roughly four seconds");
                 Check(game.Player.IsFirstPerson == firstPersonBefore,
                     "revival preserves the infantry perspective");
+                if (elapsed < 5.2f) return;
                 if (firstPersonBefore)
                     Check(Vector3.Distance(game.Player.ViewCamera.transform.position,
                         game.Player.transform.position + Vector3.up * 1.65f) < .1f,

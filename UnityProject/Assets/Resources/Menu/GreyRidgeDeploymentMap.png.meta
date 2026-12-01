@@ -1,0 +1,22 @@
+fileFormatVersion: 2
+guid: 7db61943417a479da6f163c3145244b8
+TextureImporter:
+  serializedVersion: 13
+  mipmaps:
+    enableMipMap: 1
+  isReadable: 0
+  textureType: 0
+  textureShape: 1
+  sRGBTexture: 1
+  alphaSource: 1
+  alphaIsTransparency: 0
+  npotScale: 0
+  maxTextureSize: 4096
+  textureCompression: 1
+  wrapU: 1
+  wrapV: 1
+  wrapW: 1
+  filterMode: 2
+  userData: Grey Ridge orthographic terrain survey with layout roads, railway, buildings and elevation contours. North up, centre at world origin, width twice the playable map size.
+  assetBundleName: 
+  assetBundleVariant: 

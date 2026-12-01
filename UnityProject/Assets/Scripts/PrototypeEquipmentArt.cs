@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Ironfront.UnityPrototype
 {
-    // Marker and factory for the six imported visual-only equipment prefabs.
+    // Marker and factory for imported visual-only equipment prefabs.
     // Gameplay colliders, cooldowns, charges and projectile ownership stay outside.
     public sealed class PrototypeEquipmentArt : MonoBehaviour
     {
@@ -44,34 +44,7 @@ namespace Ironfront.UnityPrototype
         {
             GameObject model = Create(parent, ForRole(role));
             if (model == null) return false;
-            switch (role)
-            {
-                case PrototypeInfantryClass.Medic:
-                    model.transform.localPosition = new Vector3(-.26f, .78f, .02f);
-                    model.transform.localRotation = Quaternion.Euler(0f, -65f, 0f);
-                    model.transform.localScale = Vector3.one * .85f;
-                    break;
-                case PrototypeInfantryClass.Engineer:
-                    model.transform.localPosition = new Vector3(.22f, .97f, .01f);
-                    model.transform.localRotation = Quaternion.Euler(-80f, 0f, 0f);
-                    model.transform.localScale = Vector3.one * .8f;
-                    GameObject launcher = PrototypeEquipmentVisual.BuildLauncher(parent, game);
-                    launcher.name = "Stowed launcher";
-                    launcher.transform.localPosition = new Vector3(-.37f, 1.16f, -.42f);
-                    launcher.transform.localRotation = Quaternion.Euler(-20f, 0f, -18f);
-                    launcher.transform.localScale = Vector3.one * .55f;
-                    break;
-                case PrototypeInfantryClass.Recon:
-                    model.transform.localPosition = new Vector3(0f, 1.02f, -.24f);
-                    model.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-                    model.transform.localScale = Vector3.one * .85f;
-                    break;
-                default:
-                    model.transform.localPosition = new Vector3(0f, .99f, -.25f);
-                    model.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-                    model.transform.localScale = Vector3.one * .82f;
-                    break;
-            }
+            if (role == PrototypeInfantryClass.Engineer) PrototypeEquipmentVisual.BuildStowedLauncher(parent, game);
             return true;
         }
     }

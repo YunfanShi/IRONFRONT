@@ -1,0 +1,9 @@
+AntiArmorLauncher loaded; LODs=3
+AntiArmorLauncher view=0 grips=(0.00, 0.00)
+AntiArmorLauncher view=1 grips=(0.00, 0.00)
+AntiArmorLauncher view=2 grips=(0.00, 0.00)
+AntiAirLauncher loaded; LODs=3
+AntiAirLauncher view=0 grips=(0.00, 0.00)
+AntiAirLauncher view=1 grips=(0.00, 0.00)
+AntiAirLauncher view=2 grips=(0.00, 0.00)
+CAPTURE_COMPLETE

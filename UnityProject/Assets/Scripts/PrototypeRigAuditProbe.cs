@@ -102,23 +102,22 @@ namespace Ironfront.UnityPrototype
                         }
                         fp.SetPresentation(false,0f,100f);
                     }
-                    Vector3 home = fp.Magazine.localPosition;
-                    Quaternion homeRotation = fp.Magazine.localRotation;
-                    Vector3 handHome=fp.SupportPosition,mainHome=fp.RightGrip.position;
-                    Quaternion handHomeRotation=fp.SupportRotation,mainHomeRotation=fp.RightGrip.rotation;
-                    foreach (float interrupt in new[]{.24f,.35f,.55f,.70f,.88f})
-                    {
-                        fp.SetPresentation(true,interrupt,100f);
-                        fp.SetPresentation(false,0f,100f);
-                        Check(Vector3.Distance(home,fp.Magazine.localPosition)<.00001f &&
-                            Quaternion.Angle(homeRotation,fp.Magazine.localRotation)<.01f &&
-                            !((Transform)Get(fp,"freshMagazine")).gameObject.activeSelf,
-                            team + " " + id + " reload interruption resets props at " + interrupt);
-                        if(id==PrototypeWeaponId.Pistol)
-                            Check(Vector3.Distance(handHome,fp.SupportPosition)<.0001f && Vector3.Distance(mainHome,fp.RightGrip.position)<.0001f &&
-                                Quaternion.Angle(handHomeRotation,fp.SupportRotation)<.05f && Quaternion.Angle(mainHomeRotation,fp.RightGrip.rotation)<.05f,
-                                team+" Pistol restores both calibrated grip wrists at "+interrupt);
-                    }
+                }
+                Vector3 home = fp.Magazine.localPosition;
+                Quaternion homeRotation = fp.Magazine.localRotation;
+                Vector3 handHome=fp.SupportPosition,mainHome=fp.RightGrip.position;
+                Quaternion handHomeRotation=fp.SupportRotation,mainHomeRotation=fp.RightGrip.rotation;
+                foreach (float interrupt in new[]{.24f,.35f,.55f,.70f,.88f})
+                {
+                    fp.SetPresentation(true,interrupt,100f);
+                    fp.SetPresentation(false,0f,100f);
+                    Check(Vector3.Distance(home,fp.Magazine.localPosition)<.00001f &&
+                        Quaternion.Angle(homeRotation,fp.Magazine.localRotation)<.01f &&
+                        !((Transform)Get(fp,"freshMagazine")).gameObject.activeSelf,
+                        team + " " + id + " reload interruption resets props at " + interrupt);
+                    Check(Vector3.Distance(handHome,fp.SupportPosition)<.0001f && Vector3.Distance(mainHome,fp.RightGrip.position)<.0001f &&
+                            Quaternion.Angle(handHomeRotation,fp.SupportRotation)<.05f && Quaternion.Angle(mainHomeRotation,fp.RightGrip.rotation)<.05f,
+                        team+" "+id+" restores both calibrated grip wrists at "+interrupt);
                 }
                 if(!player.IsFirstPerson)player.TogglePerspective();
                 if(sweep!=null)

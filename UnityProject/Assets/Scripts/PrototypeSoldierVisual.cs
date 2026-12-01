@@ -43,6 +43,7 @@ namespace Ironfront.UnityPrototype
         private GameObject stowedLauncher;
         private PrototypeBot bot;
         private PrototypePlayer player;
+        private PrototypeInfantryLean leanPose;
         private Vector3 lastPosition;
         private float gait;
         private float motion;
@@ -56,6 +57,7 @@ namespace Ironfront.UnityPrototype
         private float baseHeight;
         private float crouchWeight;
         private float proneWeight;
+        private int lastStanceFrame = -1;
         private bool downed;
         private bool motorcycleFirstPerson;
 
@@ -69,12 +71,14 @@ namespace Ironfront.UnityPrototype
             bot = GetComponent<PrototypeBot>();
             player = GetComponent<PrototypePlayer>();
             remotePlayer = GetComponent<PrototypeRemotePlayer>();
+            leanPose = player?.Lean ?? remotePlayer?.Lean;
             downed = false;
             motorcycleFirstPerson = false;
             baseHeight = feetOffset;
             crouchWeight = proneWeight = motion = gait = runWeight = aimWeight = sprintMotionWeight = 0f;
             strideDirection = Vector2.up;
             legYaw = 0f;
+            ResetBodyMotion();
             model = new GameObject("Armored infantry visual");
             model.transform.SetParent(transform, false);
             model.transform.localPosition = new Vector3(0f, feetOffset, 0f);
@@ -158,8 +162,7 @@ namespace Ironfront.UnityPrototype
                 BodyPart("Medical insignia", PrimitiveType.Cube,
                     new Vector3(-.32f, 1.39f, .15f), new Vector3(.09f, .12f, .025f),
                     game.LampMaterial);
-            // Class equipment is authored in standing coordinates. One origin
-            // conversion keeps every pouch, antenna and launcher on the torso.
+            // The torso rack uses standing model coordinates. Belt items bind to the pelvis below.
             Transform gear = Pivot("Class equipment", torso, new Vector3(0f, -HipHeight - SpineLength, 0f));
             PrototypeEquipmentVisual.BuildClassGear(gear, role, game, team);
             if (artRig != null)
@@ -173,12 +176,12 @@ namespace Ironfront.UnityPrototype
                     else if (item.name.StartsWith("Medical"))
                     { item.localPosition = new Vector3(-.22f, .99f, item.name == "Medical kit" ? .10f : .172f); item.localScale *= .6f; }
                     else if (item.name == "Repair tool") { item.localPosition = new Vector3(.23f, .89f, -.08f); item.localScale *= .65f; }
-                    else if (item.name == "Stowed launcher") item.localPosition = new Vector3(-.23f, 1.27f, -.25f);
                     else if (item.name.Contains("Beacon") || item.name.Contains("beacon"))
                         item.localPosition = new Vector3(.20f, item.localPosition.y + .16f, -.20f);
                 }
             }
             stowedLauncher = gear.Find("Stowed launcher")?.gameObject;
+            ConfigureTacticalStorage(game,gear,role);
             heldEquipment = null;
             heldEquipmentKind = PrototypeHeldEquipment.Firearm;
             lastPosition = transform.position;
@@ -187,12 +190,13 @@ namespace Ironfront.UnityPrototype
 
         public Transform WeaponMount => weaponMount;
         public GameObject HeldWeapon => heldWeapon;
+        public Transform FirearmMuzzle => weaponArt != null ? weaponArt.Muzzle : null;
 
-        public void SetWeapon(PrototypeWeaponId weaponId, PrototypeRuntime game)
+        public void SetWeapon(PrototypeWeaponId weaponId, PrototypeRuntime game, IF27Attachments attachments = default)
         {
             if (heldWeapon != null) { heldWeapon.SetActive(false); Destroy(heldWeapon); }
             heldWeaponId = weaponId;
-            heldWeapon = PrototypeWeaponVisual.Build(weaponMount, weaponId, game);
+            heldWeapon = PrototypeWeaponVisual.Build(weaponMount, weaponId, game, attachments: attachments);
             weaponArt = heldWeapon.GetComponent<PrototypeWeaponArtRig>();
         }
 
@@ -202,17 +206,14 @@ namespace Ironfront.UnityPrototype
             heldEquipmentKind = kind;
             if (stowedLauncher != null)
                 stowedLauncher.SetActive(kind != PrototypeHeldEquipment.Launcher && kind != PrototypeHeldEquipment.AntiAirLauncher);
-            RefreshPose(true);
+            RefreshPose();
         }
 
         public void SetVisible(bool visible)
         {
             if (model == null || model.activeSelf == visible) return;
             model.SetActive(visible);
-            lastPosition = transform.position;
-            motion = 0f;
-            runWeight = 0f;
-            if (visible) RefreshPose(true);
+            if (visible) RefreshPose();
         }
 
         // First person uses the same articulated arms and the same grip IK as
@@ -233,12 +234,14 @@ namespace Ironfront.UnityPrototype
 
         public void SetDowned(bool value)
         {
+            if (downed == value) return;
             downed = value;
             lastPosition = transform.position;
             motion = 0f;
             runWeight = 0f;
             sprintMotionWeight = 0f;
-            RefreshPose(true);
+            if (value) { airWeight = landing = 0f; wasAirborne = false; }
+            RefreshPose();
         }
 
         // Also used by editor verification after changing stance without waiting
@@ -252,22 +255,30 @@ namespace Ironfront.UnityPrototype
                 PoseMotorcycle(bike);
                 return;
             }
+            AdvanceStance(immediate);
+            Pose(crouchWeight, proneWeight, Mathf.Sin(gait), motion);
+        }
+
+        private void AdvanceStance(bool immediate = false)
+        {
+            if (!immediate && lastStanceFrame == Time.frameCount) return;
+            lastStanceFrame = Time.frameCount;
             bool prone = player != null ? player.IsProne : remotePlayer != null && remotePlayer.IsProne;
             bool crouching = player != null ? player.IsCrouched || player.IsSliding && !player.Slide.StandExit :
                 remotePlayer != null ? remotePlayer.IsCrouched || remotePlayer.Slide.Active && !remotePlayer.Slide.StandExit : bot != null && (bot.TacticalState == PrototypeTacticalState.InCover ||
                 bot.TacticalState == PrototypeTacticalState.Revive);
             float crouchTarget = crouching && !prone ? 1f : 0f;
+            if(player!=null)crouchTarget=Mathf.Max(crouchTarget, Mathf.Max(player.TacticalPlacementWeight,player.CrateHandsBusy));
             float proneTarget = prone || downed ? 1f : 0f;
             crouchWeight = immediate ? crouchTarget :
                 Mathf.MoveTowards(crouchWeight, crouchTarget, Time.deltaTime * 7f);
             proneWeight = immediate ? proneTarget :
-                Mathf.MoveTowards(proneWeight, proneTarget, Time.deltaTime * 2.7f);
-            float aimTarget = player != null && player.IsAiming || bot != null &&
+                Mathf.MoveTowards(proneWeight, proneTarget, Time.deltaTime * (proneTarget > proneWeight ? 1.9f : 1.55f));
+            float aimTarget = player != null && player.IsAiming || remotePlayer != null && remotePlayer.VisualAim || bot != null &&
                 (bot.TacticalState == PrototypeTacticalState.Engage ||
                 bot.TacticalState == PrototypeTacticalState.InCover) ? 1f : 0f;
             aimWeight = immediate ? aimTarget :
                 Mathf.MoveTowards(aimWeight, aimTarget, Time.deltaTime * 9f);
-            Pose(crouchWeight, proneWeight, Mathf.Sin(gait), motion);
         }
 
         private void Update()
@@ -282,7 +293,9 @@ namespace Ironfront.UnityPrototype
 
         private void LateUpdate()
         {
-            if (model != null && model.activeSelf) RefreshPose();
+            if (model == null) return;
+            if (model.activeSelf) RefreshPose();
+            else if (player != null) AdvanceStance();
         }
 
         private void AdvanceLocomotion(Vector3 delta, float dt)
@@ -291,6 +304,15 @@ namespace Ironfront.UnityPrototype
             bool teleported = delta.magnitude > 3f;
             float speed = downed || teleported ? 0f :
                 delta.magnitude / Mathf.Max(dt, .001f);
+            if (player != null && player.CurrentVehicle is PrototypeCombinedArmsVehicle bike && bike.Kind == PrototypeVehicleKind.Motorcycle)
+            {
+                float acceleration = (bike.Speed - previousBikeSpeed) / Mathf.Max(.001f, dt);
+                previousBikeSpeed = bike.Speed;
+                loadPitch = Mathf.Lerp(loadPitch, Mathf.Clamp(acceleration, -8f, 8f), 1f-Mathf.Exp(-8f*dt));
+                return;
+            }
+            previousBikeSpeed = 0f;
+            TrackBalance(speed, dt, teleported);
             if (speed > .15f)
             {
                 Vector3 local = transform.InverseTransformDirection(delta).normalized;
@@ -321,11 +343,17 @@ namespace Ironfront.UnityPrototype
             float duty = GroundDuty(runWeight,crouchWeight);
             float span = GroundSpan(runWeight,crouchWeight);
             duty = Mathf.Lerp(duty,.40f,proneWeight); span = Mathf.Lerp(span,CrawlSpan,proneWeight);
-            if (!teleported && speed > .04f) gait += delta.magnitude * (Mathf.PI*2f) * duty / span;
+            if (!teleported && speed > .04f && !wasAirborne && SlidePose?.Active != true)
+            {
+                int before = Mathf.FloorToInt(gait / Mathf.PI);
+                gait += delta.magnitude * (Mathf.PI * 2f) * duty / span;
+                Footfall += Mathf.FloorToInt(gait / Mathf.PI) - before;
+            }
         }
 
         private void Pose(float crouch, float prone, float phase, float movement)
         {
+            ResetTacticalShoulders();
             // Body dimensions stay fixed in every stance; only the joints move.
             model.transform.localScale = Vector3.one;
             model.transform.localRotation = Quaternion.identity;
@@ -374,21 +402,33 @@ namespace Ironfront.UnityPrototype
             float hipY = Mathf.Lerp(Mathf.Lerp(HipHeight-.055f,.655f,crouch),movingHeight,movement);
             hipY = Mathf.Lerp(hipY,.225f,prone);
             hipY += Mathf.Abs(Mathf.Sin(gait)) * crawl * .008f;
+            // Lower onto a knee before extending the legs. The return visits the same
+            // stable contacts in reverse, with more time to bring the feet underneath.
+            float brace = BraceAt(prone);
+            hipY -= .105f * brace + .13f * landing * (1f - prone);
+            float crateBend = player != null ? player.CrateBend : 0f;
+            hipY = Mathf.Lerp(hipY, .34f, crateBend);
+            float quiet = (1f - movement) * (1f - prone) * (1f - aimWeight * .85f);
+            float restShift = .014f * Mathf.Sin(Time.time * .87f) * quiet;
             float support=Mathf.Sin(gait+Mathf.PI*(.5f-GroundDuty(running,crouch)))*movement;
-            float hipShift=-support*Mathf.Lerp(.025f,.012f,running);
+            float hipShift = restShift - support * Mathf.Lerp(.043f,.018f,running) - brace * .045f;
             pelvis.localPosition = legFrame*new Vector3(Mathf.Lerp(hipShift,swing*.012f,prone), hipY,
-                Mathf.Lerp(-.06f*crouch-.04f*strideLean, -.20f, prone));
-            float pelvisPitch = Mathf.Lerp(4f+crouch*8f+strideLean*4f,84f,prone);
-            pelvis.localRotation = Quaternion.Euler(pelvisPitch, legHeading*.70f-swing*(2f+running)*(1f-prone), Mathf.Lerp(support, -swing*2f,prone));
+                Mathf.Lerp(-.06f*crouch-.04f*strideLean, -.20f, prone) + .32f * crateBend);
+            float pelvisPitch = Mathf.Lerp(4f+crouch*8f+strideLean*4f,84f,Ramp(.15f,.90f,prone));
+            pelvisPitch = Mathf.Lerp(pelvisPitch, 67f, crateBend);
+            pelvis.localRotation = Quaternion.Euler(pelvisPitch, legHeading*.70f + (1f-movement)*(1f-prone)*.5f*(Mathf.DeltaAngle(transform.eulerAngles.y,leftYaw)+Mathf.DeltaAngle(transform.eulerAngles.y,rightYaw))-swing*(2f+running)*(1f-prone), Mathf.Lerp(support, -swing*2f,prone));
             float breath=Mathf.Sin(Time.time*1.7f)*(1f-movement)*(1f-prone);
-            float chestPitch = Mathf.Lerp(7f+crouch*19f+strideLean*10f,downed?92f:78f,prone)+breath*.6f;
+            float chestPitch = Mathf.Lerp(7f+crouch*19f+strideLean*10f,downed?92f:78f,Ramp(.14f,.89f,prone))+breath*.6f
+                + (loadPitch + landing*12f + hitWeight*7f)*(1f-prone) + brace*12f;
+            chestPitch = Mathf.Lerp(chestPitch, 74f, crateBend);
+            float lean = leanPose != null ? leanPose.Amount : 0f;
             spine.rotation = model.transform.rotation * Quaternion.Euler(Mathf.Lerp(pelvisPitch,chestPitch,.45f),
-                legHeading*.40f+swing*2f*(1f-prone)+sprintTwist*.55f,-swing*1.5f);
+                legHeading*.40f+swing*2f*(1f-prone)+sprintTwist*.55f,-swing*1.9f - 25f*lean - restShift*80f);
             torso.position = spine.position + spine.up*SpineLength;
             torso.rotation = model.transform.rotation * Quaternion.Euler(chestPitch,
-                legHeading*.12f+swing*(3f-running)*(1f-prone)+sprintTwist,downed?12f:-swing*(1.5f+crawl*2f));
+                legHeading*.12f+swing*(3f-running)*(1f-prone)+sprintTwist,downed?12f*prone:-swing*(2.8f+crawl*2f) - 29f*lean - restShift*100f);
             head.rotation = model.transform.rotation * Quaternion.Euler(Mathf.Lerp(1f,downed?22f:10f,prone),
-                -swing*1.5f*(1f-prone),downed?-12f:0f);
+                -swing*1.5f*(1f-prone),downed?-12f:-12f*lean);
 
             Vector3 travel = new Vector3(strideDirection.x,0,strideDirection.y).normalized;
             if (travel.sqrMagnitude < .1f) travel = Vector3.forward;
@@ -398,12 +438,20 @@ namespace Ironfront.UnityPrototype
                 float cycle = gait+(left?0f:Mathf.PI);
                 Vector3 standing = StepFoot(cycle,running,crouch,movement,travel,side,legFrame,out float footPitch);
                 Vector3 proneFoot = CrawlFoot(cycle,movement,side,out Quaternion crawlRotation);
-                Vector3 target = Vector3.Lerp(standing,proneFoot,prone);
-                target.y += Mathf.Sin(prone*Mathf.PI)*.035f;
+                float turn = Mathf.DeltaAngle(transform.eulerAngles.y, left ? leftYaw : rightYaw) * (1f - movement);
+                Quaternion footTurn = Quaternion.Euler(0f, turn, 0f);
+                standing = footTurn * standing;
+                if (left == steppingLeft) standing.y += Mathf.Sin(turnPhase * Mathf.PI) * .066f * (1f-movement);
+                float extend = left ? Ramp(.48f,.98f,prone) : Ramp(.12f,.84f,prone);
+                Vector3 target = Vector3.Lerp(standing,proneFoot,extend);
+                target.y += airWeight * (left ? .19f : .11f);
+                target.z += airWeight * (left ? .11f : -.12f) * Mathf.Clamp(.55f+airSpeed*.06f,.18f,1f);
+                target.z += (left ? .12f : -.09f) * brace + (left ? -.22f : .24f) * crateBend;
                 Transform hip=left?leftLeg:rightLeg, knee=left?leftKnee:rightKnee, foot=left?leftFoot:rightFoot;
                 Vector3 pole = Vector3.Lerp(legFrame*Vector3.forward,new Vector3(side,-.5f,0f),prone).normalized;
                 PoseLegToTarget(hip,knee,foot,target,pole,prone>.98f?.115f:-1f);
-                foot.rotation = model.transform.rotation * Quaternion.Slerp(legFrame*Quaternion.Euler(footPitch,side*5f,0),crawlRotation,prone);
+                foot.rotation = model.transform.rotation * Quaternion.Slerp(footTurn*legFrame*Quaternion.Euler(footPitch,side*5f,0),crawlRotation,extend);
+                if (prone > 0f && prone < 1f) CorrectBootClearance(hip, knee, foot);
             }
 
             ApplySlideBody();
@@ -448,6 +496,14 @@ namespace Ironfront.UnityPrototype
                 weaponMount.localPosition = new Vector3(.45f, .28f, .15f);
                 weaponMount.localRotation = Quaternion.Euler(0f, 20f, 55f);
             }
+            weaponMount.localPosition += new Vector3(.31f*lean, -.055f*Mathf.Abs(lean), 0f);
+            weaponMount.localRotation *= Quaternion.Euler(0f, 0f, -12f*lean);
+            if (player != null && firearm)
+            {
+                float lower = Mathf.Max(player.EquipmentLower,player.CrateHandsBusy);
+                weaponMount.localPosition += new Vector3(.025f, -.17f, -.025f) * lower;
+                weaponMount.localRotation *= Quaternion.Euler(34f * lower, 0f, -9f * lower);
+            }
             ApplySlideWeapon();
             Transform weaponFrame = heldEquipment != null ? heldEquipment.transform :
                 heldWeapon != null ? heldWeapon.transform : weaponMount;
@@ -464,10 +520,11 @@ namespace Ironfront.UnityPrototype
             }
             if ((heldEquipmentKind == PrototypeHeldEquipment.Launcher || heldEquipmentKind == PrototypeHeldEquipment.AntiAirLauncher) && heldEquipment != null)
             {
-                rightGrip = model.transform.InverseTransformPoint(weaponFrame.TransformPoint(
-                    new Vector3(0f, -.20f, .02f)));
-                leftGrip = model.transform.InverseTransformPoint(weaponFrame.TransformPoint(
-                    new Vector3(0f, -.15f, .34f)));
+                var launcherArt = heldEquipment.GetComponent<PrototypeLauncherArt>();
+                rightGrip = model.transform.InverseTransformPoint(launcherArt != null ?
+                    launcherArt.RightGrip.position : weaponFrame.TransformPoint(new Vector3(0f, -.20f, .02f)));
+                leftGrip = model.transform.InverseTransformPoint(launcherArt != null ?
+                    launcherArt.LeftGrip.position : weaponFrame.TransformPoint(new Vector3(0f, -.15f, .34f)));
             }
             else if (heldEquipmentKind == PrototypeHeldEquipment.Throwable && heldEquipment != null)
             {
@@ -537,7 +594,28 @@ namespace Ironfront.UnityPrototype
                 leftElbow.rotation=model.transform.rotation*Quaternion.FromToRotation(Vector3.down,hand-elbow);
                 leftHand.rotation=Quaternion.Slerp(leftHand.rotation,model.transform.rotation*Quaternion.Euler(25f,0,-65f),reach);
             }
+            if (firearm)
+            {
+                SupportArm(brace, new Vector3(-.28f, .085f, .43f));
+                if (player != null && player.SupplyReach > 0f)
+                    SupportArm(player.SupplyReach, model.transform.InverseTransformPoint(player.SupplyReachPoint));
+                if (player != null && player.CrateHandsBusy > 0f)
+                {
+                    float weight = player.CrateHandsBusy;
+                    SupportArm(weight, model.transform.InverseTransformPoint(player.CrateHandPoint));
+                    Vector3 target = Vector3.Lerp(rightHand.position, player.CrateRightHandPoint, weight);
+                    PoseArm(rightArm, rightElbow, rightHand, model.transform.InverseTransformPoint(target), new Vector3(.6f, -.75f, -.2f));
+                    rightHand.rotation = Quaternion.Slerp(weaponMount.rotation, transform.rotation * Quaternion.Euler(52f, 5f, 70f), weight);
+                }
+                if (downed)
+                {
+                    float age = Time.time - rescueAt;
+                    float signal = Ramp(0f,.22f,age) * (1f-Ramp(.62f,1.02f,age)) * prone;
+                    SupportArm(signal, new Vector3(-.32f,.72f,.42f));
+                }
+            }
             if (artRig != null) artRig.Synchronize();
+            ApplyTacticalPresentation();
         }
 
         private static Vector3 ReachCorrection(Vector3 origin,Vector3 grip,float reach)
@@ -617,11 +695,11 @@ namespace Ironfront.UnityPrototype
         private void PoseLegToTarget(Transform hip,Transform knee,Transform foot,Vector3 target,Vector3 preferredPole,float contactHeight)
         {
             Vector3 origin=model.transform.InverseTransformPoint(hip.position);
-            Vector3 joint=SolveJoint(origin,target,ThighLength,ShinLength,preferredPole,contactHeight,out Vector3 end);
+            Vector3 joint=SolveJoint(origin,target,ThighLength,ShinLength,preferredPole,contactHeight,out Vector3 end,.115f);
             hip.rotation=model.transform.rotation*Quaternion.FromToRotation(Vector3.down,joint-origin);
             knee.rotation=model.transform.rotation*Quaternion.FromToRotation(Vector3.down,end-joint);
         }
-        private static Vector3 SolveJoint(Vector3 origin,Vector3 target,float upper,float lower,Vector3 pole,float contactHeight,out Vector3 end)
+        private static Vector3 SolveJoint(Vector3 origin,Vector3 target,float upper,float lower,Vector3 pole,float contactHeight,out Vector3 end, float minimumHeight = .092f)
         {
             Vector3 delta=target-origin; float d=Mathf.Clamp(delta.magnitude,.025f,upper+lower-.001f);
             Vector3 direction=delta.sqrMagnitude>.00001f?delta.normalized:Vector3.down;
@@ -630,6 +708,7 @@ namespace Ironfront.UnityPrototype
             Vector3 center=origin+direction*along;
             Vector3 bend=Vector3.ProjectOnPlane(pole,direction).normalized;
             if(bend.sqrMagnitude<.001f) bend=Vector3.ProjectOnPlane(Vector3.right,direction).normalized;
+            if (contactHeight < 0f && center.y + bend.y * radius < minimumHeight) contactHeight = minimumHeight;
             if(contactHeight>=0 && radius>.001f)
             {
                 Vector3 vertical=Vector3.ProjectOnPlane(Vector3.up,direction);
@@ -650,16 +729,33 @@ namespace Ironfront.UnityPrototype
             // Seat and grip anchors are on the visual chassis/front fork. The
             // same rig follows steering in both views without stretching limbs.
             bool driver = bike.PlayerSeat == 0;
+            float pitchLoad = loadPitch * (driver ? -.66f : -.9f);
             if(artRig!=null)artRig.SupportHandWeight=0f;
             model.transform.localScale = Vector3.one;
             model.transform.localRotation = Quaternion.identity;
             model.transform.localPosition = new Vector3(0f, -HipHeight, 0f);
             pelvis.localPosition = new Vector3(0f, HipHeight, 0f);
             pelvis.localRotation = Quaternion.identity;
-            spine.localRotation = Quaternion.Euler(driver ? 20f : 6f,0,0);
-            torso.position = spine.position + spine.up*SpineLength;
-            torso.localRotation = Quaternion.Euler(driver ? 20f : 6f, 0f, 0f);
-            head.localRotation = Quaternion.Euler(driver ? -15f : -6f, 0f, 0f);
+            Transform leftGrip = bike.MotorcycleGripTarget(true, bike.PlayerSeat);
+            Transform rightGrip = bike.MotorcycleGripTarget(false, bike.PlayerSeat);
+            ResetTacticalShoulders();
+            if (driver)
+            {
+                Vector3 middle = (leftGrip.position + rightGrip.position) * .5f;
+                Vector3 up = Vector3.Slerp(model.transform.up, (middle - pelvis.position).normalized, .92f);
+                up = Quaternion.AngleAxis(pitchLoad, model.transform.right) * up;
+                Vector3 across = Vector3.ProjectOnPlane(rightGrip.position - leftGrip.position, up).normalized;
+                spine.rotation = Quaternion.LookRotation(Vector3.Cross(across, up), up);
+            }
+            else
+            {
+                spine.localRotation = Quaternion.Euler(2f + pitchLoad, 0f, 0f);
+                leftArm.localPosition += Vector3.down * .065f;
+                rightArm.localPosition += Vector3.down * .065f;
+            }
+            torso.position = spine.position + spine.up * SpineLength;
+            torso.rotation = spine.rotation;
+            head.rotation = Quaternion.Slerp(torso.rotation, model.transform.rotation, driver ? .82f : .65f);
             leftLeg.localPosition = new Vector3(-.25f, 0f, 0f);
             rightLeg.localPosition = new Vector3(.25f, 0f, 0f);
             Transform leftPeg = bike.MotorcyclePegTarget(true, bike.PlayerSeat);
@@ -667,8 +763,10 @@ namespace Ironfront.UnityPrototype
             PoseMotorcycleLeg(leftLeg, leftKnee, leftFoot, leftPeg, -1f);
             PoseMotorcycleLeg(rightLeg, rightKnee, rightFoot, rightPeg, 1f);
             weaponMount.localRotation = Quaternion.identity;
-            Transform leftGrip = bike.MotorcycleGripTarget(true, bike.PlayerSeat);
-            Transform rightGrip = bike.MotorcycleGripTarget(false, bike.PlayerSeat);
+            // The shoulder blade can move forward at full lock while the pelvis stays on the saddle.
+            float relaxedReach = (UpperArmLength + ForearmLength) * .97f;
+            leftArm.position -= Vector3.ClampMagnitude(ReachCorrection(leftArm.position, leftGrip.position, relaxedReach), .07f);
+            rightArm.position -= Vector3.ClampMagnitude(ReachCorrection(rightArm.position, rightGrip.position, relaxedReach), .07f);
             PoseArm(leftArm, leftElbow, leftHand, model.transform.InverseTransformPoint(leftGrip.position),
                 new Vector3(-1f, -.3f, -.4f));
             PoseArm(rightArm, rightElbow, rightHand, model.transform.InverseTransformPoint(rightGrip.position),
@@ -785,9 +883,9 @@ namespace Ironfront.UnityPrototype
 
         public static GameObject Build(Transform parent, PrototypeWeaponId weaponId,
             PrototypeRuntime game, bool firstPerson = false,
-            PrototypeTeam team = PrototypeTeam.Blue)
+            PrototypeTeam team = PrototypeTeam.Blue, IF27Attachments attachments = default)
         {
-            var authored=PrototypeWeaponArtRig.Create(parent,weaponId,firstPerson,team);
+            var authored=PrototypeWeaponArtRig.Create(parent,weaponId,firstPerson,team,attachments);
             if(authored!=null)return authored.gameObject;
             var root = new GameObject(weaponId + " weapon model");
             root.transform.SetParent(parent, false);

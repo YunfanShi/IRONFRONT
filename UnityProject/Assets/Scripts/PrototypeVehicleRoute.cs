@@ -8,7 +8,7 @@ namespace Ironfront.UnityPrototype
     public sealed class PrototypeVehicleRoute
     {
         private const int Step = 16;
-        private const int Count = 45;
+        private const int Count = PrototypeLayout.MapSize / Step;
         private const int CellCount = Count * Count;
         private readonly float clearance;
         private readonly bool[] walkable = new bool[CellCount];
@@ -27,8 +27,8 @@ namespace Ironfront.UnityPrototype
         }
 
         private static Vector2 Point(int index) =>
-            new Vector2(((index % Count) + 0.5f) * Step - 360f,
-                        ((index / Count) + 0.5f) * Step - 360f);
+            new Vector2(((index % Count) + 0.5f) * Step - PrototypeLayout.HalfMap,
+                        ((index / Count) + 0.5f) * Step - PrototypeLayout.HalfMap);
 
         private bool Clear(Vector2 a, Vector2 b) =>
             !PrototypeLayout.Collides(a, clearance) &&
@@ -41,10 +41,10 @@ namespace Ironfront.UnityPrototype
             float nearestDistance = 80f * 80f;
             // Only cells inside the original 80 m radius can improve the result.
             // Row-major traversal preserves the original nearest-node tie break.
-            int minX = Mathf.Clamp(Mathf.CeilToInt((from.x + 280f) / Step - .5f), 0, Count - 1);
-            int maxX = Mathf.Clamp(Mathf.FloorToInt((from.x + 440f) / Step - .5f), 0, Count - 1);
-            int minZ = Mathf.Clamp(Mathf.CeilToInt((from.y + 280f) / Step - .5f), 0, Count - 1);
-            int maxZ = Mathf.Clamp(Mathf.FloorToInt((from.y + 440f) / Step - .5f), 0, Count - 1);
+            int minX = Mathf.Clamp(Mathf.CeilToInt((from.x + PrototypeLayout.HalfMap - 80f) / Step - .5f), 0, Count - 1);
+            int maxX = Mathf.Clamp(Mathf.FloorToInt((from.x + PrototypeLayout.HalfMap + 80f) / Step - .5f), 0, Count - 1);
+            int minZ = Mathf.Clamp(Mathf.CeilToInt((from.y + PrototypeLayout.HalfMap - 80f) / Step - .5f), 0, Count - 1);
+            int maxZ = Mathf.Clamp(Mathf.FloorToInt((from.y + PrototypeLayout.HalfMap + 80f) / Step - .5f), 0, Count - 1);
             for (int z = minZ; z <= maxZ; z++)
             for (int x = minX; x <= maxX; x++)
             {
@@ -111,7 +111,7 @@ namespace Ironfront.UnityPrototype
             search.Push(start, Heuristic(start, goal));
 
             int scanned = 0;
-            while (search.Count > 0 && scanned++ < 2200)
+            while (search.Count > 0 && scanned++ < CellCount)
             {
                 int current = search.Pop();
                 if (closed[current]) continue;

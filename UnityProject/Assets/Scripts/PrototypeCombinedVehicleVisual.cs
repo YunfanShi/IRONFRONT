@@ -31,7 +31,7 @@ namespace Ironfront.UnityPrototype
             root = parent; game = runtime;
             body = team == PrototypeTeam.Blue ? game.BlueMaterial : game.RedMaterial;
             trim = team == PrototypeTeam.Blue ? game.BlueTrimMaterial : game.RedTrimMaterial;
-            Hull = parent.gameObject.AddComponent<BoxCollider>();
+            Hull = PrototypeVehicleContact.CreateHull(parent.gameObject);
             if (kind == PrototypeVehicleKind.Motorcycle) BuildMotorcycle();
             else if (PrototypeVehicleDefinition.Get(kind).Aircraft)
                 BuildAircraft(kind);
